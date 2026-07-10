@@ -1,0 +1,192 @@
+import { supabase } from '@/lib/supabase';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import {
+	Alert,
+	FlatList,
+	Pressable,
+	StyleSheet,
+	Text,
+	TextInput,
+	View,
+} from 'react-native';
+
+type Teacher = {
+	id: string;
+	name: string;
+	email: string | null;
+	phone: string | null;
+};
+
+export default function FindTeacherPage() {
+	const [keyword, setKeyword] = useState('');
+	const [teachers, setTeachers] = useState<Teacher[]>([]);
+	const [loading, setLoading] = useState(false);
+
+	const searchTeachers = async () => {
+		if (!keyword.trim()) {
+			Alert.alert('검색어를 입력해 주세요', '선생님 이름을 입력해 주세요.');
+			return;
+		}
+
+		setLoading(true);
+
+		const { data, error } = await supabase
+			.from('profiles')
+			.select('id, name, email, phone')
+			.eq('role', 'teacher')
+			.or(`name.ilike.%${keyword}%,email.ilike.%${keyword}%`);
+
+		console.log('검색어:', keyword);
+		console.log('검색 결과:', data);
+		console.log('검색 에러:', JSON.stringify(error));
+		setLoading(false);
+
+		if (error) {
+			Alert.alert('검색 실패', error.message);
+			return;
+		}
+
+		setTeachers(data ?? []);
+	};
+
+	const selectTeacher = (teacher: Teacher) => {
+		console.log('선택한 선생님:', teacher);
+
+		router.push({
+			pathname: '/student/profile',
+			params: {
+				teacherId: teacher.id,
+				teacherName: teacher.name,
+			},
+		});
+	};
+
+	return (
+		<View style={styles.container}>
+			<Text style={styles.emoji}>🔍</Text>
+			<Text style={styles.title}>선생님 찾기</Text>
+			<Text style={styles.desc}>등록 요청을 보낼 선생님을 검색해 주세요.</Text>
+
+			<View style={styles.searchBox}>
+				<TextInput
+					style={styles.input}
+					value={keyword}
+					onChangeText={setKeyword}
+					placeholder="선생님 이름"
+					placeholderTextColor="#aaa"
+					onSubmitEditing={searchTeachers}
+				/>
+
+				<Pressable style={styles.searchButton} onPress={searchTeachers}>
+					<Text style={styles.searchButtonText}>
+						{loading ? '검색 중...' : '검색'}
+					</Text>
+				</Pressable>
+			</View>
+
+			<FlatList
+				data={teachers}
+				keyExtractor={(item) => item.id}
+				contentContainerStyle={styles.list}
+				ListEmptyComponent={
+					<Text style={styles.empty}>검색한 선생님이 여기에 표시돼요.</Text>
+				}
+				renderItem={({ item }) => (
+					<Pressable
+						style={styles.teacherCard}
+						onPress={() => selectTeacher(item)}>
+						<Text style={styles.teacherName}>{item.name} 선생님</Text>
+						<Text style={styles.teacherEmail}>{item.email}</Text>
+						<Text style={styles.selectText}>선택하기 →</Text>
+					</Pressable>
+				)}
+			/>
+		</View>
+	);
+}
+
+const styles = StyleSheet.create({
+	container: {
+		flex: 1,
+		backgroundColor: '#EAF9FF',
+		padding: 24,
+		paddingTop: 64,
+	},
+	emoji: {
+		fontSize: 42,
+		textAlign: 'center',
+		marginBottom: 8,
+	},
+	title: {
+		fontSize: 28,
+		fontWeight: '800',
+		textAlign: 'center',
+		color: '#1F4E5F',
+	},
+	desc: {
+		marginTop: 8,
+		marginBottom: 24,
+		textAlign: 'center',
+		fontSize: 15,
+		color: '#5C7C89',
+	},
+	searchBox: {
+		flexDirection: 'row',
+		gap: 10,
+	},
+	input: {
+		flex: 1,
+		height: 52,
+		borderRadius: 16,
+		backgroundColor: '#fff',
+		borderWidth: 1,
+		borderColor: '#CDEFF8',
+		paddingHorizontal: 16,
+		fontSize: 15,
+	},
+	searchButton: {
+		width: 82,
+		height: 52,
+		borderRadius: 16,
+		backgroundColor: '#34B6D8',
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	searchButtonText: {
+		color: '#fff',
+		fontWeight: '800',
+	},
+	list: {
+		paddingTop: 20,
+		gap: 12,
+	},
+	empty: {
+		textAlign: 'center',
+		color: '#7A9AA7',
+		marginTop: 40,
+	},
+	teacherCard: {
+		backgroundColor: '#fff',
+		borderRadius: 20,
+		padding: 18,
+		borderWidth: 1,
+		borderColor: '#CDEFF8',
+	},
+	teacherName: {
+		fontSize: 18,
+		fontWeight: '800',
+		color: '#1F4E5F',
+	},
+	teacherEmail: {
+		marginTop: 4,
+		fontSize: 13,
+		color: '#6B8B97',
+	},
+	selectText: {
+		marginTop: 12,
+		fontSize: 14,
+		fontWeight: '800',
+		color: '#34B6D8',
+	},
+});
