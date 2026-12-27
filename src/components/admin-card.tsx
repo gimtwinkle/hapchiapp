@@ -1,3 +1,4 @@
+import { ResetButton } from '@/components/reset-button';
 import { P } from '@/constants/palette';
 import { api, getMe } from '@/lib/api';
 import { startTrial } from '@/lib/trial';
@@ -5,7 +6,7 @@ import { router, usePathname, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-/** 관리자에게만 보인다: 승인 화면으로 가는 길과 가입 화면 시험 */
+/** 관리자에게만 보인다: 승인 화면으로 가는 길, 가입 화면 시험, 내 데이터 초기화 */
 export function AdminCard() {
 	const path = usePathname();
 	const [count, setCount] = useState<number | null>(null);
@@ -45,6 +46,8 @@ export function AdminCard() {
 				onPress={() => startTrial(path as Href)}>
 				<Text style={styles.trialText}>가입 화면부터 테스트</Text>
 			</Pressable>
+
+			<ResetButton />
 		</View>
 	);
 }

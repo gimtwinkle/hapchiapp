@@ -150,6 +150,7 @@ const styles = StyleSheet.create({
 		fontSize: 15,
 		fontWeight: '700',
 		color: '#FFFFFF',
+		textAlign: 'center',
 	},
 	cancelText: {
 		color: P.ink,
