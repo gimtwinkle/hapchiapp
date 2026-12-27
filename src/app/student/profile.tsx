@@ -187,7 +187,7 @@ export default function StudentProfilePage() {
 								value={email}
 								editable={false}
 							/>
-							<Text style={styles.helper}>회원가입한 이메일입니다.</Text>
+							<Text style={styles.helper}>설정의 개인정보 수정에서 바꿀 수 있어요.</Text>
 						</View>
 					) : null}
 				</View>

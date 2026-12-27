@@ -1,3 +1,4 @@
+import { PhoneLink } from '@/components/phone-link';
 import { P } from '@/constants/palette';
 import { goBack } from '@/lib/navigation';
 import { Alert } from '@/lib/alert';
@@ -84,7 +85,7 @@ export default function TeacherStudentsPage() {
 								{student.name ?? '이름 없는 학생'}
 							</Text>
 
-							<Text style={styles.info}>📞 {student.phone ?? '-'}</Text>
+							<PhoneLink phone={student.phone} name={student.name} />
 							{student.email ? (
 								<Text style={styles.info}>📧 {student.email}</Text>
 							) : null}

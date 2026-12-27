@@ -214,6 +214,33 @@ const admin = async (c: C, next: () => Promise<void>) => {
   });
 };
 
+/** 내 정보를 고친다. 보내지 않은 항목은 그대로 둔다. 역할과 강사 정보는 관리자가 승인하는 것이라 여기서 바꾸지 않는다. */
+app.put("/api/profile", signedIn, async (c) => {
+  const b = await body(c);
+  const email = text(b, "email", 254).toLowerCase();
+  if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.endsWith(KAKAO_EMAIL))) throw new HttpError(400, "이메일 주소를 확인해 주세요.");
+  const optional = (key: string, max: number) => (b[key] === undefined ? [0, null] : [1, text(b, key, max) || null]);
+  const { meta } = await c.env.DB.prepare(
+    `update profiles set name = ?,
+       phone = case when ? then ? else phone end, foot_size = case when ? then ? else foot_size end,
+       level = case when ? then ? else level end, memo = case when ? then ? else memo end,
+       contact_email = case when ? then ? else contact_email end
+     where id = ?`,
+  )
+    .bind(
+      required(b, "name", 40),
+      ...optional("phone", 40),
+      ...optional("footSize", 20),
+      ...optional("level", 60),
+      ...optional("memo", 1000),
+      ...(b.email === undefined ? [0, null] : [1, email || null]),
+      c.get("userId"),
+    )
+    .run();
+  if (!meta.changes) throw new HttpError(404, "가입을 아직 마치지 않았어요.", "NO_PROFILE");
+  return c.json({ ok: true });
+});
+
 /** 카카오로 처음 로그인한 사람이 역할과 이름을 정한다. */
 app.post("/api/profile", signedIn, async (c) => {
   const b = await body(c);
@@ -254,7 +281,9 @@ app.delete("/api/teacher-application", signedIn, async (c) => {
 });
 
 /** 화면에 보여줄 이메일. 카카오 가입자의 대신 쓰는 주소는 숨긴다. */
-const EMAIL = `case when u.email like '%${KAKAO_EMAIL}' then null else u.email end`;
+const LOGIN_EMAIL = `case when u.email like '%${KAKAO_EMAIL}' then null else u.email end`;
+/** 연락할 이메일. 본인이 적은 것이 먼저다. 확인하지 않은 주소라 사람을 가려내는 데는 쓰지 않는다. */
+const EMAIL = `coalesce(p.contact_email, ${LOGIN_EMAIL})`;
 
 /** 역할 변경을 신청한다. 관리자가 승인할 때까지는 지금 역할 그대로 쓴다. */
 app.post("/api/role-request", signedIn, async (c) => {
@@ -304,7 +333,7 @@ const VERIFIED = `(u."emailVerified" = 1 or exists (select 1 from account a wher
 
 app.get("/api/me", signedIn, async (c) => {
   const me = await c.env.DB.prepare(
-    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email,
+    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email, ${LOGIN_EMAIL} as login_email,
             p.is_admin, p.role_request, p.instructor_agency, p.instructor_no, p.instructor_verification_status as teacher_status
      from profiles p join "user" u on u.id = p.id where p.id = ?`,
   )
@@ -905,7 +934,7 @@ type Review = keyof typeof REVIEWS;
 /** 승인을 기다리는 강사 가입과 역할 변경 */
 app.get("/api/admin/requests", admin, async (c) => {
   const { results } = await c.env.DB.prepare(
-    `select p.id, p.name, ${EMAIL} as email, p.instructor_agency, p.instructor_no, p.created_at,
+    `select p.id, p.name, ${LOGIN_EMAIL} as email, p.instructor_agency, p.instructor_no, p.created_at,
        case when p.role_request = 'teacher' then 'to_teacher' when p.role_request = 'student' then 'to_student' else 'signup' end as kind,
        (select count(*) from teacher_students t where t.teacher_id = p.id) as students
      from profiles p join "user" u on u.id = p.id
@@ -932,10 +961,10 @@ app.post("/api/admin/requests/:id", admin, async (c) => {
       : { title: "강사 신청을 확인해 주세요", body: "강사 정보를 확인하고 다시 신청해 주세요.", url: "/auth/pending" },
     to_teacher: approve
       ? { title: "강사로 바뀌었어요 🎉", body: "이제 학생을 받고 수업을 관리할 수 있어요.", url: "/teacher" }
-      : { title: "역할 변경이 승인되지 않았어요", body: "강사 정보를 확인하고 다시 신청해 주세요.", url: "/settings" },
+      : { title: "역할 변경이 승인되지 않았어요", body: "강사 정보를 확인하고 다시 신청해 주세요.", url: "/profile" },
     to_student: approve
       ? { title: "학생으로 바뀌었어요", body: "이제 선생님을 찾아 수업을 요청할 수 있어요.", url: "/student" }
-      : { title: "역할 변경이 승인되지 않았어요", body: "지금처럼 강사로 쓸 수 있어요.", url: "/settings" },
+      : { title: "역할 변경이 승인되지 않았어요", body: "지금처럼 강사로 쓸 수 있어요.", url: "/profile" },
   }[kind];
   c.executionCtx.waitUntil(notify(c.env, to, message));
   return c.json({ ok: true });
