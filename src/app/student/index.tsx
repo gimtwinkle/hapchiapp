@@ -4,12 +4,16 @@ import { registerAndSavePushToken } from "@/lib/pushNotifications";
 import { OceanHeader } from "@/components/ocean";
 import { RoleSwitch } from "@/components/role-switch";
 import { PushPrompt } from "@/components/push-prompt";
+import { ChatLink } from "@/components/chat-link";
+import { PayBox } from "@/components/pay-box";
+import { RequestRow } from "@/components/request-row";
 import { PhoneLink } from "@/components/phone-link";
 import { CertificateButton } from "@/components/certificate-button";
 import { InviteButton } from "@/components/invite-button";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
 import { api, getMe, isSignedOut, messageOf, type Me } from "@/lib/api";
+import type { RequestRow as Schedule } from "@/lib/request";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -38,13 +42,27 @@ type StudentHome = {
     name: string | null;
     phone: string | null;
     email: string | null;
+    /** 카카오톡 오픈채팅 */
+    chat_url: string | null;
   } | null;
+  /** 오늘 이후의 일정 신청 */
+  schedules: Schedule[];
+  /** 아직 확인되지 않은 과정 수업료 */
+  tuitions: {
+    id: string;
+    fee: number;
+    sent_at: string | null;
+    course_name: string;
+    teacher_name: string | null;
+    pay_url: string | null;
+  }[];
   tasks: StudentTask[];
 };
 
 export default function StudentHomePage() {
   const [loading, setLoading] = useState(true);
   const [requestingTaskId, setRequestingTaskId] = useState<string | null>(null);
+  const [sendingId, setSendingId] = useState<string | null>(null);
   const [profile, setProfile] = useState<Me | null>(null);
   const [home, setHome] = useState<StudentHome | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -121,6 +139,19 @@ export default function StudentHomePage() {
     } finally {
       setRequestingTaskId(null);
     }
+  };
+
+  const tellTuitionSent = async (id: string) => {
+    if (sendingId) return;
+
+    setSendingId(id);
+    try {
+      await api(`/tuitions/${id}/sent`, { method: "POST" });
+    } catch (error) {
+      Alert.alert("처리 실패", messageOf(error));
+    }
+    await loadStudentHome(true);
+    setSendingId(null);
   };
 
   const cancelRequest = () =>
@@ -253,12 +284,13 @@ export default function StudentHomePage() {
           {teacher.email ? (
             <Text style={styles.teacherInfo}>📧 {teacher.email}</Text>
           ) : null}
+          <ChatLink url={teacher.chat_url} />
 
           <Pressable
             style={styles.button}
             onPress={() => router.push("/student/schedule-request")}
           >
-            <Text style={styles.buttonText}>수업 일정 요청하기</Text>
+            <Text style={styles.buttonText}>수업 신청하기</Text>
           </Pressable>
 
           <Pressable
@@ -294,6 +326,37 @@ export default function StudentHomePage() {
           </Pressable>
         </View>
       )}
+
+      {home?.tuitions.length ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>💳 과정 수업료</Text>
+          <Text style={styles.cardDesc}>
+            과정을 처음 등록할 때 한 번만 내요.
+          </Text>
+          {home.tuitions.map((tuition) => (
+            <PayBox
+              key={tuition.id}
+              label={`${tuition.course_name} · ${tuition.teacher_name ?? ""} 선생님`}
+              fee={tuition.fee}
+              payUrl={tuition.pay_url}
+              sent={!!tuition.sent_at}
+              busy={sendingId !== null}
+              onSent={() => void tellTuitionSent(tuition.id)}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {home?.schedules.length ? (
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, styles.listTitle]}>
+            📅 내 일정 신청
+          </Text>
+          {home.schedules.map((schedule) => (
+            <RequestRow key={schedule.id} request={schedule} as="student" />
+          ))}
+        </View>
+      ) : null}
 
       {tasks.length > 0 ? (
         <View style={styles.card}>
@@ -421,6 +484,9 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingTop: 0,
     paddingBottom: 40,
+  },
+  listTitle: {
+    marginBottom: 12,
   },
   loadingText: {
     marginTop: 12,

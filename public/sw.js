@@ -30,7 +30,7 @@ self.addEventListener('notificationclick', (e) => {
 			const page = open.find((c) => c.visibilityState === 'visible') || open[0];
 			if (!page) return self.clients.openWindow(url.href);
 			await page.focus().catch(() => {});
-			page.postMessage({ open: url.pathname }); // 페이지가 스스로 옮겨 간다
+			page.postMessage({ open: url.pathname + url.search }); // 페이지가 스스로 옮겨 간다
 		})(),
 	);
 });

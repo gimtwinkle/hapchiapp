@@ -4,12 +4,16 @@ import { PhoneLink } from '@/components/phone-link';
 import { CertificateButton } from '@/components/certificate-button';
 import { InviteButton } from '@/components/invite-button';
 import { RoleSwitch } from '@/components/role-switch';
+import { LeftTasks, type Task } from '@/components/left-tasks';
+import { MoneyInput } from '@/components/money-input';
+import { RequestRow } from '@/components/request-row';
 import { OceanHeader } from '@/components/ocean';
 import { WebPushCard } from '@/components/web-push-card';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, getMe, homeOf, isSignedOut, messageOf } from '@/lib/api';
 import { dayName, lessonType, timeRange } from '@/lib/lesson';
+import { won, type RequestRow as Schedule } from '@/lib/request';
 import { registerAndSavePushToken } from '@/lib/pushNotifications';
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -38,6 +42,9 @@ type TeacherHome = {
 		course_name: string;
 		level: string | null;
 		memo: string | null;
+		/** 이 과정의 수업료를 이미 안내한 적이 있다 */
+		charged: 0 | 1;
+		default_fee: number | null;
 	})[];
 	tasks: (From & {
 		course_name: string;
@@ -51,7 +58,25 @@ type TeacherHome = {
 		requested_end_time: string | null;
 		memo: string | null;
 		pool_name: string;
+		/** 다른 날짜를 제안하고 답을 기다리는 중 */
+		proposed_date: string | null;
+		proposed_time: string | null;
+		memos: number;
+		default_fee: number | null;
 	})[];
+	/** 수업을 신청한 학생들의 수행과제 전부 */
+	student_tasks: Task[];
+	/** 승인했지만 아직 확정하지 않은 신청 */
+	progress: Schedule[];
+	/** 아직 확인하지 않은 과정 수업료 */
+	tuitions: {
+		id: string;
+		fee: number;
+		sent_at: string | null;
+		course_name: string;
+		student_name: string | null;
+	}[];
+	has_pay_url: boolean;
 };
 
 type Item = {
@@ -60,6 +85,11 @@ type Item = {
 	title: string;
 	text: string;
 	memo?: string | null;
+	memos?: number;
+	/** 승인할 때 학생에게 안내할 금액. 없으면 받을 금액이 없는 요청 */
+	fee?: { label: string; value: number | null };
+	/** 제안한 날짜에 학생이 답하기를 기다린다 */
+	waiting?: string | null;
 };
 
 type Student = { id: string; name: string; phone: string | null; items: Item[] };
@@ -87,6 +117,7 @@ function byStudent(home: TeacherHome): Student[] {
 			title: `${r.course_name} 과정 등록`,
 			text: r.level ? `레벨 ${r.level}` : '',
 			memo: r.memo,
+			fee: r.charged ? undefined : { label: '수업료', value: r.default_fee },
 		});
 	}
 	for (const t of home.tasks) {
@@ -107,6 +138,13 @@ function byStudent(home: TeacherHome): Student[] {
 				timeRange(s.requested_start_time, s.requested_end_time),
 			),
 			memo: s.memo,
+			memos: s.memos,
+			fee: s.proposed_date
+				? undefined
+				: { label: '입장료', value: s.default_fee },
+			waiting:
+				s.proposed_date &&
+				`${dayName(s.proposed_date)} ${s.proposed_time ?? ''} 제안함 · 학생의 답을 기다려요`,
 		});
 	}
 
@@ -116,7 +154,9 @@ function byStudent(home: TeacherHome): Student[] {
 async function answer(items: Item[], approve: boolean) {
 	// 등록부터 처리한다. 과제는 한 번에 보내서 학생에게 알림이 한 번만 가게 한다.
 	for (const item of items.filter(({ kind }) => kind === '등록')) {
-		await api(`/teacher/student-requests/${item.id}`, { body: { approve } });
+		await api(`/teacher/student-requests/${item.id}`, {
+			body: { approve, fee: item.fee?.value },
+		});
 	}
 
 	const tasks = items.filter(({ kind }) => kind === '과제');
@@ -127,7 +167,9 @@ async function answer(items: Item[], approve: boolean) {
 	}
 
 	for (const item of items.filter(({ kind }) => kind === '일정')) {
-		await api(`/teacher/schedule-requests/${item.id}`, { body: { approve } });
+		await api(`/teacher/schedule-requests/${item.id}`, {
+			body: { approve, fee: item.fee?.value },
+		});
 	}
 }
 
@@ -136,6 +178,8 @@ export default function TeacherHomePage() {
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 	const [busy, setBusy] = useState(false);
+	/** 이번 승인에서만 고친 금액 (요청 id → 금액) */
+	const [fees, setFees] = useState<Record<string, number | null>>({});
 	/** 관리자는 선생님이면서 학생이다 */
 	const [both, setBoth] = useState(false);
 
@@ -212,6 +256,26 @@ export default function TeacherHomePage() {
 		setBusy(false);
 	};
 
+	const confirmTuition = (tuition: TeacherHome['tuitions'][number]) =>
+		Alert.alert(
+			'수업료 입금을 확인했나요?',
+			`${tuition.student_name ?? '이름 없음'} · ${tuition.course_name} · ${won(tuition.fee)}`,
+			[
+				{ text: '아니요', style: 'cancel' },
+				{
+					text: '입금 확인',
+					onPress: async () => {
+						try {
+							await api(`/teacher/tuitions/${tuition.id}/paid`, { method: 'POST' });
+						} catch (error) {
+							Alert.alert('처리 실패', messageOf(error));
+						}
+						await load(true);
+					},
+				},
+			],
+		);
+
 	const confirmReject = (student: Student, item: Item) =>
 		Alert.alert(`${item.kind} 요청을 거절할까요?`, `${student.name} · ${item.title}`, [
 			{ text: '취소', style: 'cancel' },
@@ -242,7 +306,14 @@ export default function TeacherHomePage() {
 		);
 	}
 
-	const students = byStudent(home);
+	const students = byStudent(home).map((student) => ({
+		...student,
+		items: student.items.map((item) =>
+			item.fee && item.id in fees
+				? { ...item, fee: { ...item.fee, value: fees[item.id] } }
+				: item,
+		),
+	}));
 	const total = students.reduce((sum, { items }) => sum + items.length, 0);
 	const menu: { icon: string; title: string; text: string; href: Href }[] = [
 		{
@@ -263,6 +334,12 @@ export default function TeacherHomePage() {
 			title: '우리 단체 앱',
 			text: '이름과 로고',
 			href: '/teacher/brand',
+		},
+		{
+			icon: '💳',
+			title: '입금과 채팅',
+			text: home.has_pay_url ? '송금 링크, 금액' : '송금 링크를 등록해 주세요',
+			href: '/teacher/payment',
 		},
 	];
 
@@ -317,12 +394,17 @@ export default function TeacherHomePage() {
 								<PhoneLink phone={student.phone} name={student.name} />
 							) : null}
 						</View>
-						{student.items.length > 1 ? (
+						{student.items.filter(({ waiting }) => !waiting).length > 1 ? (
 							<Pressable
 								role="button"
 								style={[styles.approve, busy && styles.disabled]}
 								disabled={busy}
-								onPress={() => void decide(student.items, true)}>
+								onPress={() =>
+									void decide(
+										student.items.filter(({ waiting }) => !waiting),
+										true,
+									)
+								}>
 								<Text style={styles.approveText}>모두 승인</Text>
 							</Pressable>
 						) : null}
@@ -337,6 +419,37 @@ export default function TeacherHomePage() {
 								{item.memo ? (
 									<Text style={styles.text}>“{item.memo}”</Text>
 								) : null}
+								{item.fee ? (
+									<View style={styles.fee}>
+										<Text style={styles.text}>{item.fee.label}</Text>
+										<View style={styles.feeInput}>
+											<MoneyInput
+												label={`${student.name} ${item.title} ${item.fee.label}`}
+												placeholder="금액 없음"
+												value={item.fee.value}
+												onChange={(value) =>
+													setFees((now) => ({ ...now, [item.id]: value }))
+												}
+											/>
+										</View>
+										<Text style={styles.text}>원</Text>
+									</View>
+								) : null}
+								{item.waiting ? (
+									<Text style={styles.text}>{item.waiting}</Text>
+								) : null}
+								{item.kind === '일정' ? (
+									<Pressable
+										role="link"
+										style={styles.more}
+										onPress={() =>
+											router.push(`/request?id=${item.id}&as=teacher`)
+										}>
+										<Text style={styles.moreText}>
+											신청 내용 · 메모{item.memos ? ` ${item.memos}` : ''} ›
+										</Text>
+									</Pressable>
+								) : null}
 							</View>
 							<Pressable
 								role="button"
@@ -346,7 +459,7 @@ export default function TeacherHomePage() {
 								onPress={() => confirmReject(student, item)}>
 								<Text style={styles.rejectText}>거절</Text>
 							</Pressable>
-							<Pressable
+							{item.waiting ? null : <Pressable
 								role="button"
 								aria-label={`${student.name} ${item.title} 승인`}
 								style={[
@@ -363,11 +476,54 @@ export default function TeacherHomePage() {
 									]}>
 									승인
 								</Text>
+							</Pressable>}
+						</View>
+					))}
+
+					{student.items.some(({ kind }) => kind === '일정') ? (
+						<LeftTasks
+							tasks={home.student_tasks.filter(
+								({ student_id }) => student_id === student.id,
+							)}
+						/>
+					) : null}
+				</View>
+			))}
+
+			{home.tuitions.length ? (
+				<View style={styles.card}>
+					<Text style={styles.sectionTitle}>💳 과정 수업료</Text>
+					{home.tuitions.map((tuition) => (
+						<View key={tuition.id} style={styles.item}>
+							<View style={styles.grow}>
+								<Text style={styles.itemTitle}>
+									{tuition.student_name ?? '이름 없음'} · {tuition.course_name}
+								</Text>
+								<Text style={styles.text}>
+									{won(tuition.fee)}
+									{tuition.sent_at ? ' · 학생이 입금했대요' : ' · 입금 대기'}
+								</Text>
+							</View>
+							<Pressable
+								role="button"
+								aria-label={`${tuition.student_name} ${tuition.course_name} 수업료 입금 확인`}
+								style={styles.approve}
+								onPress={() => confirmTuition(tuition)}>
+								<Text style={styles.approveText}>입금 확인</Text>
 							</Pressable>
 						</View>
 					))}
 				</View>
-			))}
+			) : null}
+
+			{home.progress.length ? (
+				<View style={styles.card}>
+					<Text style={styles.sectionTitle}>📅 입금과 예약 진행 중</Text>
+					{home.progress.map((request) => (
+						<RequestRow key={request.id} request={request} as="teacher" />
+					))}
+				</View>
+			) : null}
 
 			<View style={styles.menu}>
 				{menu.map(({ icon, title, text, href }) => (
@@ -477,6 +633,32 @@ const styles = StyleSheet.create({
 		paddingVertical: 12,
 		borderTopWidth: 1,
 		borderTopColor: P.line,
+	},
+	sectionTitle: {
+		marginBottom: 12,
+		fontSize: 16,
+		fontWeight: '700',
+		color: P.ink,
+	},
+	fee: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		gap: 6,
+		marginTop: 6,
+	},
+	feeInput: {
+		flexShrink: 1,
+		width: 112,
+	},
+	more: {
+		alignSelf: 'flex-start',
+		minHeight: 40,
+		justifyContent: 'center',
+	},
+	moreText: {
+		fontSize: 13,
+		fontWeight: '700',
+		color: P.teal,
 	},
 	kind: {
 		fontSize: 12,
