@@ -1,6 +1,7 @@
 import { OceanShell } from '@/components/ocean';
 import { P } from '@/constants/palette';
 import { AdminCard } from '@/components/admin-card';
+import { PushPrompt } from '@/components/push-prompt';
 import { WebPushCard } from '@/components/web-push-card';
 import { Alert } from '@/lib/alert';
 import { api, getMe, hasNoProfile, homeOf, messageOf, type Me } from '@/lib/api';
@@ -144,6 +145,7 @@ export default function PendingScreen() {
 					: '관리자가 강사 정보를 확인하고 있어요. 승인되면 바로 시작할 수 있어요.'
 			}>
 			<AdminCard />
+			<PushPrompt role="teacher" />
 			<WebPushCard />
 
 			<View style={styles.card}>

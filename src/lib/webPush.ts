@@ -20,6 +20,8 @@ export type WebPushState =
 const KEY = 'hapchiapp:push';
 /** 홈 화면의 물음에 답했는지 */
 const ASKED = 'hapchiapp:push-asked';
+/** 가입한 뒤 알림을 권하는 창을 보여줬는지. 뒤에 사람과 역할이 붙는다. */
+const PROMPTED = 'hapchiapp:push-prompted:';
 
 const read = (key: string) => {
 	try {
@@ -85,6 +87,16 @@ export const useWebPushAsked = () =>
 export function answerWebPush() {
 	write(ASKED, '1');
 	tell();
+}
+
+export const webPushState = current;
+
+/** 이 기기에서 이 사람에게 이 역할로 처음 권하는 것이면 true. 다음부터는 false */
+export function firstPushPrompt(userId: string, role: string) {
+	const key = `${PROMPTED}${role}:${userId}`;
+	if (read(key)) return false;
+	write(key, '1');
+	return true;
 }
 
 function bytes(b64: string): Uint8Array<ArrayBuffer> {

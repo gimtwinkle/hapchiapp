@@ -3,6 +3,7 @@ import { Alert } from "@/lib/alert";
 import { registerAndSavePushToken } from "@/lib/pushNotifications";
 import { OceanHeader } from "@/components/ocean";
 import { RoleSwitch } from "@/components/role-switch";
+import { PushPrompt } from "@/components/push-prompt";
 import { InviteButton } from "@/components/invite-button";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
@@ -82,10 +83,6 @@ export default function StudentHomePage() {
       setProfile(me);
       setHome(await api<StudentHome>("/student/home"));
       setLoadError(null);
-
-      if (!quiet && !me.is_admin && (!me.name || !me.phone || !me.foot_size)) {
-        showProfileAlert();
-      }
     } catch (error) {
       if (isSignedOut(error)) {
         router.replace("/auth/login");
@@ -141,7 +138,10 @@ export default function StudentHomePage() {
       },
     ]);
 
-  const showProfileAlert = () => {
+  const askProfile = () => {
+    if (!profile || profile.is_admin) return;
+    if (profile.name && profile.phone && profile.foot_size) return;
+
     Alert.alert(
       "정보 입력이 필요해요",
       "자격증 발급과 수업 진행에 필요한 정보예요.\n이름, 전화번호, 발 사이즈를 입력해 주세요.",
@@ -184,6 +184,7 @@ export default function StudentHomePage() {
             : "오늘도 안전하게 다이빙해요!"
         }
       >
+        <InviteButton />
         <Pressable
           role="button"
           style={styles.settingsButton}
@@ -194,7 +195,7 @@ export default function StudentHomePage() {
       </OceanHeader>
 
       {profile?.is_admin ? <RoleSwitch role="student" /> : null}
-      <InviteButton />
+      <PushPrompt role="student" onAsked={askProfile} />
       <WebPushCard ask />
       <AdminCard />
 
