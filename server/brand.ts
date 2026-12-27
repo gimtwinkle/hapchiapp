@@ -71,6 +71,8 @@ export async function brandPage(env: Env, request: Request, code: string): Promi
   return new HTMLRewriter()
     .on("title", { element: (e) => void e.setInnerContent(brand.name) })
     .on('meta[name="apple-mobile-web-app-title"]', set("content", brand.name))
+    .on('meta[property="og:title"]', set("content", brand.name))
+    .on('meta[property="og:image"]', set("content", new URL(brand.icon ?? "/icon-512.png", request.url).href))
     .on('link[rel="manifest"]', set("href", `/api/brand/${brand.code}/manifest.json`))
     .on('link[rel="apple-touch-icon"]', set("href", brand.icon ?? "/apple-icon.png"))
     .transform(res);

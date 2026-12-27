@@ -1,11 +1,13 @@
 import { P } from '@/constants/palette';
 import { api, getMe } from '@/lib/api';
-import { router } from 'expo-router';
+import { startTrial } from '@/lib/trial';
+import { router, usePathname, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-/** 관리자에게만 보인다: 승인 화면으로 가는 길 */
+/** 관리자에게만 보인다: 승인 화면으로 가는 길과 가입 화면 시험 */
 export function AdminCard() {
+	const path = usePathname();
 	const [count, setCount] = useState<number | null>(null);
 
 	useEffect(() => {
@@ -36,11 +38,31 @@ export function AdminCard() {
 				</View>
 				<Text style={styles.arrow}>›</Text>
 			</Pressable>
+
+			<Pressable
+				role="button"
+				style={styles.trial}
+				onPress={() => startTrial(path as Href)}>
+				<Text style={styles.trialText}>가입 화면부터 테스트</Text>
+			</Pressable>
 		</View>
 	);
 }
 
 const styles = StyleSheet.create({
+	trial: {
+		height: 44,
+		marginTop: 14,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: P.tint,
+	},
+	trialText: {
+		fontSize: 14,
+		fontWeight: '700',
+		color: P.ink,
+	},
 	link: {
 		flexDirection: 'row',
 		alignItems: 'center',

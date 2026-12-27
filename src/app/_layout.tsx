@@ -1,5 +1,7 @@
 import { AlertHost } from '@/lib/alert';
 import '@/lib/install';
+import { TrialBar } from '@/components/trial-bar';
+import { stopTrial } from '@/lib/trial';
 import { followWebPush } from '@/lib/webPush';
 import { P } from '@/constants/palette';
 import { Slot, usePathname } from 'expo-router';
@@ -13,11 +15,17 @@ export default function RootLayout() {
 	const path = usePathname();
 	const full = path === '/' || /^\/(auth|o)\//.test(path);
 
+	// 가입 화면을 벗어나면 가입 시험도 끝난다.
+	useEffect(() => {
+		if (!full) stopTrial();
+	}, [full]);
+
 	return (
 		<View style={styles.root}>
 			<View style={[styles.page, !full && styles.column]}>
 				<Slot />
 			</View>
+			{full ? <TrialBar /> : null}
 			<AlertHost />
 		</View>
 	);

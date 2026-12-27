@@ -4,7 +4,12 @@ import { TimetableNote } from '@/components/timetable-note';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, isSignedOut, messageOf } from '@/lib/api';
-import { dayName, lessonType, timeRange } from '@/lib/lesson';
+import {
+	dayName,
+	lessonType,
+	timeRange,
+	type TeacherEvent,
+} from '@/lib/lesson';
 import { goBack } from '@/lib/navigation';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -31,16 +36,6 @@ type Lesson = {
 	student_name: string | null;
 	/** 선생님을 바꾸기 전에 잡은 내 수업이면 그때 선생님 */
 	other_teacher: string | null;
-};
-
-/** 선생님이 직접 적은 일정 */
-type TeacherEvent = {
-	id: string;
-	title: string;
-	start_date: string;
-	end_date: string;
-	start_time: string | null;
-	memo: string | null;
 };
 
 /** 시작부터 끝까지의 날짜 */
@@ -71,6 +66,8 @@ export default function TimetableScreen() {
 	const [data, setData] = useState<Timetable | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [picked, setPicked] = useState<string | null>(null);
+	/** 고치는 중인 일정의 id. 새로 넣는 중이면 new */
+	const [writing, setWriting] = useState<string | null>(null);
 	const [shown, setShown] = useState<string | null>(null);
 
 	const load = useCallback(
@@ -105,7 +102,14 @@ export default function TimetableScreen() {
 	const next = [...days.keys()].filter((date) => date >= today).sort()[0];
 	const open = (date: string) => {
 		setPicked(date);
+		setWriting(null);
 		setShown(date.slice(0, 7));
+	};
+
+	const saved = async (date: string) => {
+		await load();
+		// 날짜를 옮겼으면 옮긴 날을 보여준다.
+		if (writing !== 'new') open(date);
 	};
 
 	const remove = (event: TeacherEvent) =>
@@ -183,7 +187,15 @@ export default function TimetableScreen() {
 						) : null}
 					</View>
 
-					{events.map((event) => (
+					{events.map((event) => writing === event.id ? (
+						<EventForm
+							key={event.id}
+							date={selected}
+							event={event}
+							onSaved={saved}
+							onClose={() => setWriting(null)}
+						/>
+					) : (
 						<View key={event.id} style={styles.lesson}>
 							<View style={styles.row}>
 								<Text style={styles.time}>
@@ -196,13 +208,22 @@ export default function TimetableScreen() {
 										.join(' · ') || '시간 미정'}
 								</Text>
 								{data.editable ? (
-									<Pressable
-										role="button"
-										aria-label={`${event.title} 지우기`}
-										style={styles.remove}
-										onPress={() => remove(event)}>
-										<Text style={styles.removeText}>지우기</Text>
-									</Pressable>
+									<View style={styles.actions}>
+										<Pressable
+											role="button"
+											aria-label={`${event.title} 수정`}
+											style={styles.action}
+											onPress={() => setWriting(event.id)}>
+											<Text style={styles.linkText}>수정</Text>
+										</Pressable>
+										<Pressable
+											role="button"
+											aria-label={`${event.title} 지우기`}
+											style={styles.action}
+											onPress={() => remove(event)}>
+											<Text style={styles.removeText}>지우기</Text>
+										</Pressable>
+									</View>
 								) : null}
 							</View>
 							<Text style={styles.pool}>{event.title}</Text>
@@ -253,9 +274,21 @@ export default function TimetableScreen() {
 						</View>
 					) : null}
 
-					{data.editable ? (
-						<EventForm key={selected} date={selected} onSaved={load} />
-					) : null}
+					{!data.editable ? null : writing === 'new' ? (
+						<EventForm
+							key={selected}
+							date={selected}
+							onSaved={saved}
+							onClose={() => setWriting(null)}
+						/>
+					) : (
+						<Pressable
+							role="button"
+							style={styles.add}
+							onPress={() => setWriting('new')}>
+							<Text style={styles.addText}>+ 이날 일정 추가</Text>
+						</Pressable>
+					)}
 				</>
 			)}
 		</ScrollView>
@@ -317,7 +350,22 @@ const styles = StyleSheet.create({
 		fontWeight: '700',
 		color: P.teal,
 	},
-	remove: {
+	add: {
+		height: 48,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: P.tint,
+	},
+	addText: {
+		fontSize: 15,
+		fontWeight: '700',
+		color: P.ink,
+	},
+	actions: {
+		flexDirection: 'row',
+	},
+	action: {
 		minHeight: 44,
 		marginVertical: -10,
 		paddingLeft: 12,
@@ -354,6 +402,7 @@ const styles = StyleSheet.create({
 		justifyContent: 'space-between',
 	},
 	time: {
+		flexShrink: 1,
 		fontSize: 14,
 		fontWeight: '700',
 		color: P.teal,

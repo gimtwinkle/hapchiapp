@@ -1,55 +1,55 @@
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, messageOf } from '@/lib/api';
-import { dayName } from '@/lib/lesson';
+import { WebDateInput } from '@/components/web-date-input';
+import { dayName, type TeacherEvent } from '@/lib/lesson';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-/** 선생님이 달력에서 고른 날에 일정을 직접 넣는다. */
+/** 선생님이 일정을 넣거나 고친다. */
 export function EventForm({
-	date,
+	date: firstDate,
+	event,
 	onSaved,
+	onClose,
 }: {
-	/** 시작하는 날 YYYY-MM-DD */
+	/** 새 일정의 날짜 YYYY-MM-DD */
 	date: string;
-	onSaved: () => Promise<void>;
+	/** 고칠 일정. 없으면 새로 넣는다 */
+	event?: TeacherEvent;
+	/** 저장한 일정의 시작 날짜를 받는다 */
+	onSaved: (date: string) => Promise<void>;
+	onClose: () => void;
 }) {
-	const [writing, setWriting] = useState(false);
-	const [title, setTitle] = useState('');
-	const [time, setTime] = useState('');
-	const [length, setLength] = useState('1');
-	const [memo, setMemo] = useState('');
+	const [title, setTitle] = useState(event?.title ?? '');
+	const [date, setDate] = useState(event?.start_date ?? firstDate);
+	const [time, setTime] = useState(event?.start_time ?? '');
+	const [length, setLength] = useState(
+		String(
+			event
+				? (Date.parse(event.end_date) - Date.parse(event.start_date)) /
+						86400_000 +
+						1
+				: 1,
+		),
+	);
+	const [memo, setMemo] = useState(event?.memo ?? '');
 	const [busy, setBusy] = useState(false);
 
 	const save = async () => {
 		setBusy(true);
 		try {
-			await api('/teacher/events', {
+			await api(event ? `/teacher/events/${event.id}` : '/teacher/events', {
+				method: event ? 'PUT' : 'POST',
 				body: { title, date, days: Number(length), time, memo },
 			});
-			await onSaved();
-			setWriting(false);
-			setTitle('');
-			setTime('');
-			setLength('1');
-			setMemo('');
+			await onSaved(date);
+			onClose();
 		} catch (error) {
 			Alert.alert('저장 실패', messageOf(error));
-		} finally {
 			setBusy(false);
 		}
 	};
-
-	if (!writing) {
-		return (
-			<Pressable
-				role="button"
-				style={styles.add}
-				onPress={() => setWriting(true)}>
-				<Text style={styles.addText}>+ 이날 일정 추가</Text>
-			</Pressable>
-		);
-	}
 
 	const field = (
 		label: string,
@@ -74,8 +74,20 @@ export function EventForm({
 
 	return (
 		<View style={styles.card}>
-			<Text style={styles.title}>{dayName(date)}에 추가</Text>
+			<Text style={styles.title}>
+				{event ? '일정 수정' : `${dayName(firstDate)}에 추가`}
+			</Text>
 			{field('일정 이름', title, setTitle, '예: 딥스', 60)}
+			{event ? (
+				Platform.OS === 'web' ? (
+					<View style={styles.field}>
+						<Text style={styles.label}>시작 날짜</Text>
+						<WebDateInput label="시작 날짜" value={date} onChange={setDate} />
+					</View>
+				) : (
+					field('시작 날짜', date, setDate, '2027-01-09', 10)
+				)
+			) : null}
 			<View style={styles.row}>
 				{field('시작 시각 (선택)', time, setTime, '19:30', 5)}
 				{field('며칠 동안', length, setLength, '1', 2)}
@@ -86,7 +98,7 @@ export function EventForm({
 					role="button"
 					style={[styles.button, styles.quiet]}
 					disabled={busy}
-					onPress={() => setWriting(false)}>
+					onPress={onClose}>
 					<Text style={[styles.buttonText, styles.quietText]}>취소</Text>
 				</Pressable>
 				<Pressable
@@ -102,16 +114,9 @@ export function EventForm({
 }
 
 const styles = StyleSheet.create({
-	add: {
-		height: 48,
-		borderRadius: 12,
-		alignItems: 'center',
-		justifyContent: 'center',
-		backgroundColor: P.tint,
-	},
-	addText: { fontSize: 15, fontWeight: '700', color: P.ink },
 	card: {
 		padding: 16,
+		marginBottom: 10,
 		borderRadius: 14,
 		borderWidth: 1,
 		borderColor: P.line,

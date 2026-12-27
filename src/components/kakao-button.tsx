@@ -1,5 +1,7 @@
 import { Alert } from '@/lib/alert';
 import { messageOf, signInWithKakao, type Role } from '@/lib/api';
+import { getTrial } from '@/lib/trial';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
@@ -7,6 +9,11 @@ export function KakaoButton({ role }: { role: Role }) {
 	const [busy, setBusy] = useState(false);
 
 	const start = async () => {
+		if (getTrial()) {
+			router.push({ pathname: '/auth/welcome', params: { role } });
+			return;
+		}
+
 		setBusy(true);
 
 		try {

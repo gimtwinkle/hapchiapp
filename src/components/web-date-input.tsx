@@ -3,17 +3,19 @@ import { P } from '@/constants/palette';
 export function WebDateInput({
 	value,
 	min,
+	label = '수업 날짜',
 	onChange,
 }: {
 	/** YYYY-MM-DD, 아직 고르지 않았으면 빈 문자열 */
 	value: string;
-	min: string;
+	min?: string;
+	label?: string;
 	onChange: (value: string) => void;
 }) {
 	return (
 		<input
 			type="date"
-			aria-label="수업 날짜"
+			aria-label={label}
 			value={value}
 			min={min}
 			onChange={(event) => onChange(event.target.value)}

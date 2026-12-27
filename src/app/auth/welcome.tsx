@@ -12,6 +12,7 @@ import {
 	signOut,
 	type Role,
 } from '@/lib/api';
+import { finishTrialSignup, getTrial } from '@/lib/trial';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -43,6 +44,11 @@ export default function WelcomeScreen() {
 	const [saving, setSaving] = useState(false);
 
 	useEffect(() => {
+		if (getTrial()) {
+			setReady(true);
+			return;
+		}
+
 		getMe()
 			.then((me) => router.replace(homeOf(me)))
 			.catch((error) => {
@@ -70,6 +76,11 @@ export default function WelcomeScreen() {
 			return;
 		}
 
+		if (getTrial()) {
+			finishTrialSignup(role, { name, agency, instructorNo });
+			return;
+		}
+
 		setSaving(true);
 
 		try {
@@ -91,7 +102,7 @@ export default function WelcomeScreen() {
 	};
 
 	const cancel = async () => {
-		await signOut().catch(() => {});
+		if (!getTrial()) await signOut().catch(() => {});
 		router.replace('/');
 	};
 

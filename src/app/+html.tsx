@@ -18,6 +18,16 @@ export default function Root({ children }: PropsWithChildren) {
 					name="description"
 					content="프리다이빙 수업 일정과 수행 과제를 함께 관리해요"
 				/>
+				{/* 카카오톡 같은 곳에 주소를 보냈을 때의 미리보기. 그림은 전체 주소여야 한다. 단체 앱은 server/brand.ts가 바꾼다. */}
+				<meta property="og:title" content={APP_NAME} />
+				<meta
+					property="og:description"
+					content="프리다이빙 수업 일정과 수행 과제를 함께 관리해요"
+				/>
+				<meta
+					property="og:image"
+					content="https://hapchiapp.whatev.workers.dev/icon-512.png"
+				/>
 				<meta name="theme-color" content="#072E42" />
 				<link rel="manifest" href="/manifest.json" />
 				<link rel="apple-touch-icon" href="/apple-icon.png" />

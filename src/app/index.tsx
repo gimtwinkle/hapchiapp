@@ -3,6 +3,7 @@ import { OceanShell } from '@/components/ocean';
 import { InstallCard } from '@/components/install-card';
 import { APP_NAME } from '@/lib/brand';
 import { getMe, hasNoProfile, homeOf } from '@/lib/api';
+import { getTrial } from '@/lib/trial';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -36,6 +37,11 @@ export default function Index() {
 
 	// 홈 화면에서 앱을 열 때마다 역할 선택과 로그인을 다시 하지 않도록
 	useEffect(() => {
+		if (getTrial()) {
+			setChecking(false);
+			return;
+		}
+
 		let active = true;
 
 		void findHome().then((home) => {
