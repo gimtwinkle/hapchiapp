@@ -1,3 +1,4 @@
+import { CredentialFields } from '@/components/credential-fields';
 import { OceanShell } from '@/components/ocean';
 import { P } from '@/constants/palette';
 import { useRoleParam } from '@/hooks/use-role-param';
@@ -12,6 +13,11 @@ import {
 	signOut,
 	type Role,
 } from '@/lib/api';
+import {
+	joinCredentials,
+	missingCredential,
+	type Credential,
+} from '@/lib/credentials';
 import { clearTeacherInvite, savedTeacherInvite } from '@/lib/teacherInvite';
 import { finishTrialSignup, getTrial } from '@/lib/trial';
 import { router } from 'expo-router';
@@ -30,8 +36,6 @@ const ROLES: { value: Role; label: string }[] = [
 	{ value: 'teacher', label: '🧑‍🏫 선생님' },
 ];
 
-const agencies = ['AIDA', 'PSA', 'SSI', '기타'];
-
 /** 카카오 로그인에서 돌아오는 곳. 이미 가입한 사람은 바로 홈으로, 처음이면 역할과 이름을 정한다. */
 export default function WelcomeScreen() {
 	const roleParam = useRoleParam();
@@ -40,8 +44,7 @@ export default function WelcomeScreen() {
 
 	const [ready, setReady] = useState(false);
 	const [name, setName] = useState('');
-	const [agency, setAgency] = useState('AIDA');
-	const [instructorNo, setInstructorNo] = useState('');
+	const [credentials, setCredentials] = useState<Credential[]>([]);
 	const [phone, setPhone] = useState('');
 	const [saving, setSaving] = useState(false);
 	const [invited, setInvited] = useState(false);
@@ -70,18 +73,18 @@ export default function WelcomeScreen() {
 	}, []);
 
 	const save = async () => {
-		if (!name.trim() || (role === 'teacher' && !instructorNo.trim())) {
-			Alert.alert(
-				'입력 확인',
-				role === 'teacher'
-					? '이름과 강사번호를 입력해 주세요.'
-					: '이름을 입력해 주세요.',
-			);
+		const missing = !name.trim()
+			? '이름을 입력해 주세요.'
+			: role === 'teacher'
+				? missingCredential(credentials, !invited)
+				: null;
+		if (missing) {
+			Alert.alert('입력 확인', missing);
 			return;
 		}
 
 		if (getTrial()) {
-			finishTrialSignup(role, { name, agency, instructorNo });
+			finishTrialSignup(role, { name, ...joinCredentials(credentials) });
 			return;
 		}
 
@@ -94,8 +97,7 @@ export default function WelcomeScreen() {
 					name,
 					...(role === 'teacher'
 						? {
-								instructorAgency: agency,
-								instructorNo,
+								credentials,
 								phone,
 								invite: savedTeacherInvite(),
 							}
@@ -105,6 +107,8 @@ export default function WelcomeScreen() {
 			clearTeacherInvite();
 			router.replace(homeOf(await getMe()));
 		} catch (error) {
+			// 초대가 이미 쓰였으면 확인을 받아야 하므로 사진 칸을 보여준다.
+			setInvited(false);
 			Alert.alert('저장 실패', messageOf(error));
 		} finally {
 			setSaving(false);
@@ -169,27 +173,10 @@ export default function WelcomeScreen() {
 							onChangeText={setPhone}
 						/>
 
-						<Text style={styles.label}>협회</Text>
-						<View style={styles.row}>
-							{agencies.map((value) => (
-								<Chip
-									key={value}
-									label={value}
-									selected={agency === value}
-									onPress={() => setAgency(value)}
-								/>
-							))}
-						</View>
-
-						<Text style={styles.label}>강사번호</Text>
-						<TextInput
-							style={styles.input}
-							placeholder="예: AIDA Instructor No."
-							placeholderTextColor={P.placeholder}
-							autoCapitalize="characters"
-							maxLength={80}
-							value={instructorNo}
-							onChangeText={setInstructorNo}
+						<CredentialFields
+							value={credentials}
+							onChange={setCredentials}
+							withPhoto={!invited}
 						/>
 					</>
 				) : null}

@@ -31,7 +31,7 @@ async function pick(
 const base64 = (dataUrl: string) => dataUrl.split(',')[1];
 
 /** 사진을 줄여 JPEG(base64)로 만든다. 글씨가 읽히도록 긴 쪽을 1600까지 둔다. */
-export const pickPhoto = () =>
+export const pickPhoto = (max = 1_400_000) =>
 	pick((image) => {
 		const width = image.naturalWidth || 1600;
 		const height = image.naturalHeight || 1600;
@@ -40,6 +40,7 @@ export const pickPhoto = () =>
 			[1600, 0.85],
 			[1600, 0.7],
 			[1200, 0.7],
+			[1200, 0.5],
 		]) {
 			const scale = Math.min(1, side / Math.max(width, height));
 			const canvas = document.createElement('canvas');
@@ -53,7 +54,7 @@ export const pickPhoto = () =>
 			pen.drawImage(image, 0, 0, canvas.width, canvas.height);
 
 			const photo = base64(canvas.toDataURL('image/jpeg', quality));
-			if (photo.length <= 1_400_000) return photo; // 서버가 받는 크기
+			if (photo.length <= max) return photo; // 서버가 받는 크기
 		}
 
 		throw new Error('사진이 너무 커요. 다른 사진을 골라 주세요.');

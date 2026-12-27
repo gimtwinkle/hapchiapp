@@ -1,4 +1,5 @@
 import { P } from '@/constants/palette';
+import { AgencyCard } from '@/components/agency-card';
 import { CertificateField } from '@/components/certificate-field';
 import { RoleCard } from '@/components/role-card';
 import { Alert } from '@/lib/alert';
@@ -155,12 +156,6 @@ export default function ProfileScreen() {
 									연락용 이메일이에요. 로그인은 그대로 {me.login_email}로 해요.
 								</Text>
 							) : null}
-							{me.instructor_no ? (
-								<Text style={styles.info}>
-									강사 정보 {me.instructor_agency} {me.instructor_no} (승인받은
-									정보라 바꿀 수 없어요)
-								</Text>
-							) : null}
 						</View>
 
 						<View style={styles.card}>
@@ -197,6 +192,7 @@ export default function ProfileScreen() {
 						</Pressable>
 
 						<View style={styles.role}>
+							<AgencyCard />
 							<RoleCard />
 						</View>
 					</>

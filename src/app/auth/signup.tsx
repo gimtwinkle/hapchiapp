@@ -1,25 +1,23 @@
+import { CredentialFields } from '@/components/credential-fields';
 import { OceanShell } from '@/components/ocean';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { useProviders } from '@/hooks/use-providers';
 import { useRoleParam } from '@/hooks/use-role-param';
 import { api, messageOf } from '@/lib/api';
+import { missingCredential, type Credential } from '@/lib/credentials';
 import { clearTeacherInvite, savedTeacherInvite } from '@/lib/teacherInvite';
 import { getTrial } from '@/lib/trial';
-import * as ImagePicker from 'expo-image-picker';
 import { Redirect, router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
 	ActivityIndicator,
-	Image,
 	Pressable,
 	StyleSheet,
 	Text,
 	TextInput,
 	View,
 } from 'react-native';
-
-const agencies = ['AIDA', 'PSA', 'SSI', '기타'];
 
 export default function SignupScreen() {
 	const validRole = useRoleParam();
@@ -32,34 +30,11 @@ export default function SignupScreen() {
 	const [password, setPassword] = useState('');
 	const [passwordConfirm, setPasswordConfirm] = useState('');
 
-	const [instructorAgency, setInstructorAgency] = useState('AIDA');
-	const [instructorNo, setInstructorNo] = useState('');
-	const [certificateImage, setCertificateImage] =
-		useState<ImagePicker.ImagePickerAsset | null>(null);
+	const [credentials, setCredentials] = useState<Credential[]>([]);
+	const [invited, setInvited] = useState(false);
+	useEffect(() => setInvited(!getTrial() && !!savedTeacherInvite()), []);
 
 	const [isLoading, setIsLoading] = useState(false);
-
-	const pickCertificateImage = async () => {
-		const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-		if (!permission.granted) {
-			Alert.alert(
-				'권한 필요',
-				'자격증 이미지를 선택하려면 사진 권한이 필요해요.',
-			);
-			return;
-		}
-
-		const result = await ImagePicker.launchImageLibraryAsync({
-			mediaTypes: ImagePicker.MediaTypeOptions.Images,
-			allowsEditing: true,
-			quality: 0.8,
-		});
-
-		if (!result.canceled) {
-			setCertificateImage(result.assets[0]);
-		}
-	};
 
 	const handleSignup = async () => {
 		if (!name || !email || !password || !passwordConfirm) {
@@ -77,14 +52,9 @@ export default function SignupScreen() {
 			return;
 		}
 
-		if (
-			isTeacher &&
-			(!instructorAgency || !instructorNo || !certificateImage)
-		) {
-			Alert.alert(
-				'강사 인증 정보 필요',
-				'협회, 강사번호, 자격증 이미지를 입력해 주세요.',
-			);
+		const missing = isTeacher ? missingCredential(credentials, !invited) : null;
+		if (missing) {
+			Alert.alert('강사 인증 정보 필요', missing);
 			return;
 		}
 
@@ -100,8 +70,7 @@ export default function SignupScreen() {
 						role: validRole,
 						...(isTeacher
 							? {
-									instructorAgency,
-									instructorNo: instructorNo.trim(),
+									credentials,
 									phone,
 									invite: savedTeacherInvite(),
 								}
@@ -112,6 +81,8 @@ export default function SignupScreen() {
 			}
 		} catch (error) {
 			setIsLoading(false);
+			// 초대가 이미 쓰였으면 확인을 받아야 하므로 사진 칸을 보여준다.
+			setInvited(false);
 			Alert.alert('회원가입 실패', messageOf(error));
 			return;
 		}
@@ -205,74 +176,11 @@ export default function SignupScreen() {
 				<View style={styles.formCard}>
 					<Text style={styles.sectionTitle}>강사 인증 신청</Text>
 
-					<View style={styles.noticeBox}>
-						<Text style={styles.noticeTitle}>AI가 1차로 자격증을 확인해요</Text>
-						<Text style={styles.noticeText}>
-							협회명, 강사번호, Instructor 여부를 이미지에서 판독하고, 애매하면
-							관리자 확인으로 넘어가요.
-						</Text>
-					</View>
-
-					<Text style={styles.label}>협회</Text>
-					<View style={styles.agencyRow}>
-						{agencies.map((agency) => {
-							const isSelected = instructorAgency === agency;
-
-							return (
-								<Pressable
-									key={agency}
-									style={[
-										styles.agencyButton,
-										isSelected && styles.agencyButtonActive,
-									]}
-									onPress={() => setInstructorAgency(agency)}>
-									<Text
-										style={[
-											styles.agencyButtonText,
-											isSelected && styles.agencyButtonTextActive,
-										]}>
-										{agency}
-									</Text>
-								</Pressable>
-							);
-						})}
-					</View>
-
-					<Text style={styles.label}>강사번호</Text>
-					<TextInput
-						style={styles.input}
-						placeholder="예: AIDA Instructor No."
-						placeholderTextColor={P.placeholder}
-						value={instructorNo}
-						onChangeText={setInstructorNo}
-						autoCapitalize="characters"
+					<CredentialFields
+						value={credentials}
+						onChange={setCredentials}
+						withPhoto={!invited}
 					/>
-
-					<Text style={styles.label}>강사 자격증 이미지</Text>
-
-					<Pressable style={styles.uploadBox} onPress={pickCertificateImage}>
-						{certificateImage ? (
-							<Image
-								source={{ uri: certificateImage.uri }}
-								style={styles.certificateImage}
-							/>
-						) : (
-							<View style={styles.uploadInner}>
-								<Text style={styles.uploadEmoji}>📷</Text>
-								<Text style={styles.uploadTitle}>자격증 이미지 업로드</Text>
-								<Text style={styles.uploadText}>
-									강사명, 협회명, 강사번호가 보이게 올려주세요.
-								</Text>
-							</View>
-						)}
-					</Pressable>
-
-					<View style={styles.statusBox}>
-						<Text style={styles.statusTitle}>가입 후 인증 상태</Text>
-						<Text style={styles.statusText}>
-							승인 대기 → AI 검토 → 인증강사 배지
-						</Text>
-					</View>
 				</View>
 			) : null}
 
@@ -344,107 +252,6 @@ const styles = StyleSheet.create({
 		color: P.ink,
 		borderWidth: 1,
 		borderColor: P.line,
-	},
-	noticeBox: {
-		backgroundColor: P.mist,
-		borderRadius: 14,
-		padding: 14,
-		marginBottom: 18,
-		borderWidth: 1,
-		borderColor: P.line,
-	},
-	noticeTitle: {
-		fontSize: 14,
-		fontWeight: '700',
-		color: P.ink,
-		marginBottom: 5,
-	},
-	noticeText: {
-		fontSize: 13,
-		fontWeight: '500',
-		color: P.muted,
-		lineHeight: 20,
-	},
-	agencyRow: {
-		flexDirection: 'row',
-		flexWrap: 'wrap',
-		gap: 8,
-		marginBottom: 16,
-	},
-	agencyButton: {
-		paddingHorizontal: 14,
-		paddingVertical: 10,
-		borderRadius: 12,
-		backgroundColor: P.mist,
-		borderWidth: 1,
-		borderColor: P.line,
-	},
-	agencyButtonActive: {
-		backgroundColor: P.teal,
-		borderColor: P.teal,
-	},
-	agencyButtonText: {
-		color: P.teal,
-		fontSize: 14,
-		fontWeight: '700',
-	},
-	agencyButtonTextActive: {
-		color: '#FFFFFF',
-	},
-	uploadBox: {
-		minHeight: 180,
-		borderRadius: 20,
-		backgroundColor: P.mist,
-		borderWidth: 1,
-		borderColor: P.line,
-		borderStyle: 'dashed',
-		overflow: 'hidden',
-		marginBottom: 16,
-	},
-	uploadInner: {
-		flex: 1,
-		minHeight: 180,
-		alignItems: 'center',
-		justifyContent: 'center',
-		padding: 18,
-	},
-	uploadEmoji: {
-		fontSize: 36,
-		marginBottom: 8,
-	},
-	uploadTitle: {
-		fontSize: 16,
-		fontWeight: '700',
-		color: P.ink,
-		marginBottom: 6,
-	},
-	uploadText: {
-		fontSize: 13,
-		fontWeight: '500',
-		color: P.muted,
-		textAlign: 'center',
-		lineHeight: 20,
-	},
-	certificateImage: {
-		width: '100%',
-		height: 220,
-		resizeMode: 'cover',
-	},
-	statusBox: {
-		backgroundColor: '#FFF7D6',
-		borderRadius: 14,
-		padding: 14,
-	},
-	statusTitle: {
-		fontSize: 14,
-		fontWeight: '700',
-		color: '#8A6A00',
-		marginBottom: 5,
-	},
-	statusText: {
-		fontSize: 13,
-		fontWeight: '600',
-		color: '#8A6A00',
 	},
 	submitButton: {
 		height: 56,
