@@ -4,6 +4,7 @@ import { Alert } from '@/lib/alert';
 import { useProviders } from '@/hooks/use-providers';
 import { useRoleParam } from '@/hooks/use-role-param';
 import { api, messageOf } from '@/lib/api';
+import { getTrial } from '@/lib/trial';
 import * as ImagePicker from 'expo-image-picker';
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
@@ -88,17 +89,19 @@ export default function SignupScreen() {
 		setIsLoading(true);
 
 		try {
-			await api('/signup', {
-				body: {
-					name: name.trim(),
-					email: email.trim(),
-					password,
-					role: validRole,
-					...(isTeacher
-						? { instructorAgency, instructorNo: instructorNo.trim() }
-						: null),
-				},
-			});
+			if (!getTrial()) {
+				await api('/signup', {
+					body: {
+						name: name.trim(),
+						email: email.trim(),
+						password,
+						role: validRole,
+						...(isTeacher
+							? { instructorAgency, instructorNo: instructorNo.trim() }
+							: null),
+					},
+				});
+			}
 		} catch (error) {
 			setIsLoading(false);
 			Alert.alert('회원가입 실패', messageOf(error));

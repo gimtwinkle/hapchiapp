@@ -1,4 +1,5 @@
 import { AdminCard } from '@/components/admin-card';
+import { InviteButton } from '@/components/invite-button';
 import { RoleSwitch } from '@/components/role-switch';
 import { OceanHeader } from '@/components/ocean';
 import { WebPushCard } from '@/components/web-push-card';
@@ -286,6 +287,7 @@ export default function TeacherHomePage() {
 
 			{both ? <RoleSwitch role="teacher" /> : null}
 
+			<InviteButton />
 			<WebPushCard ask />
 
 			<View style={styles.heading}>

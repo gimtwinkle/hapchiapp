@@ -3,10 +3,9 @@ import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
 import { api, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
 	ActivityIndicator,
-	FlatList,
 	Pressable,
 	ScrollView,
 	StyleSheet,
@@ -435,22 +434,20 @@ export default function TeacherPoolsPage() {
 				)}
 
 				{keyword.trim() ? (
-					<FlatList
-						data={filteredPools}
-						keyExtractor={(item) => item.id}
-						renderItem={renderSearchResult}
-						scrollEnabled={false}
-						keyboardShouldPersistTaps="handled"
-						ListEmptyComponent={
-							<View style={styles.emptySearchBox}>
-								<Text style={styles.emptyEmoji}>🔍</Text>
-								<Text style={styles.emptyTitle}>검색 결과가 없어요</Text>
-								<Text style={styles.emptyDescription}>
-									다른 풀장명이나 지역으로 검색해 보세요.
-								</Text>
-							</View>
-						}
-					/>
+					// 스크롤을 끈 FlatList는 웹에서 그 위의 터치 스크롤을 막는다.
+					filteredPools.length > 0 ? (
+						filteredPools.map((item) => (
+							<Fragment key={item.id}>{renderSearchResult({ item })}</Fragment>
+						))
+					) : (
+						<View style={styles.emptySearchBox}>
+							<Text style={styles.emptyEmoji}>🔍</Text>
+							<Text style={styles.emptyTitle}>검색 결과가 없어요</Text>
+							<Text style={styles.emptyDescription}>
+								다른 풀장명이나 지역으로 검색해 보세요.
+							</Text>
+						</View>
+					)
 				) : (
 					<View style={styles.searchReadyBox}>
 						<Text style={styles.searchReadyEmoji}>⌨️</Text>

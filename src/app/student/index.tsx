@@ -3,6 +3,7 @@ import { Alert } from "@/lib/alert";
 import { registerAndSavePushToken } from "@/lib/pushNotifications";
 import { OceanHeader } from "@/components/ocean";
 import { RoleSwitch } from "@/components/role-switch";
+import { InviteButton } from "@/components/invite-button";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
 import { api, getMe, isSignedOut, messageOf, type Me } from "@/lib/api";
@@ -10,7 +11,6 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
   Platform,
   Pressable,
   ScrollView,
@@ -194,6 +194,7 @@ export default function StudentHomePage() {
       </OceanHeader>
 
       {profile?.is_admin ? <RoleSwitch role="student" /> : null}
+      <InviteButton />
       <WebPushCard ask />
       <AdminCard />
 
@@ -315,68 +316,64 @@ export default function StudentHomePage() {
             </View>
           </View>
 
-          <FlatList
-            data={tasks}
-            keyExtractor={(item) => item.id}
-            scrollEnabled={false}
-            renderItem={({ item }) => {
-              const isDone = item.status === "done";
-              const isPending = item.status === "pending_approval";
+          {/* 스크롤을 끈 FlatList는 웹에서 그 위의 터치 스크롤을 막는다. */}
+          {tasks.map((item) => {
+            const isDone = item.status === "done";
+            const isPending = item.status === "pending_approval";
 
-              return (
-                <View style={styles.taskItem}>
-                  <Text style={styles.taskCheck}>
-                    {isDone ? "✅" : isPending ? "⏳" : "⬜"}
+            return (
+              <View key={item.id} style={styles.taskItem}>
+                <Text style={styles.taskCheck}>
+                  {isDone ? "✅" : isPending ? "⏳" : "⬜"}
+                </Text>
+
+                <View style={styles.taskContent}>
+                  <Text style={styles.taskTitle}>
+                    {item.title}
                   </Text>
 
-                  <View style={styles.taskContent}>
-                    <Text style={styles.taskTitle}>
-                      {item.title}
+                  {item.target_value ? (
+                    <Text style={styles.taskMeta}>
+                      기준: {item.target_value}
                     </Text>
+                  ) : null}
 
-                    {item.target_value ? (
-                      <Text style={styles.taskMeta}>
-                        기준: {item.target_value}
+                  {item.description ? (
+                    <Text style={styles.taskDesc}>
+                      {item.description}
+                    </Text>
+                  ) : null}
+
+                  {item.status === "todo" ? (
+                    <Pressable
+                      style={[
+                        styles.taskRequestButton,
+                        requestingTaskId === item.id && styles.disabledButton,
+                      ]}
+                      onPress={() => requestTaskApproval(item.id)}
+                      disabled={requestingTaskId === item.id}
+                    >
+                      <Text style={styles.taskRequestText}>
+                        {requestingTaskId === item.id
+                          ? "요청 중..."
+                          : "완료 승인 요청"}
                       </Text>
-                    ) : null}
+                    </Pressable>
+                  ) : null}
 
-                    {item.description ? (
-                      <Text style={styles.taskDesc}>
-                        {item.description}
-                      </Text>
-                    ) : null}
+                  {item.status === "pending_approval" ? (
+                    <Text style={styles.pendingTaskText}>
+                      선생님 확인 중이에요
+                    </Text>
+                  ) : null}
 
-                    {item.status === "todo" ? (
-                      <Pressable
-                        style={[
-                          styles.taskRequestButton,
-                          requestingTaskId === item.id && styles.disabledButton,
-                        ]}
-                        onPress={() => requestTaskApproval(item.id)}
-                        disabled={requestingTaskId === item.id}
-                      >
-                        <Text style={styles.taskRequestText}>
-                          {requestingTaskId === item.id
-                            ? "요청 중..."
-                            : "완료 승인 요청"}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-
-                    {item.status === "pending_approval" ? (
-                      <Text style={styles.pendingTaskText}>
-                        선생님 확인 중이에요
-                      </Text>
-                    ) : null}
-
-                    {item.status === "done" ? (
-                      <Text style={styles.doneTaskText}>승인 완료</Text>
-                    ) : null}
-                  </View>
+                  {item.status === "done" ? (
+                    <Text style={styles.doneTaskText}>승인 완료</Text>
+                  ) : null}
                 </View>
-              );
-            }}
-          />
+              </View>
+            );
+          })}
         </View>
       ) : (
         <View style={styles.emptyTaskCard}>

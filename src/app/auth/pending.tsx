@@ -4,6 +4,7 @@ import { AdminCard } from '@/components/admin-card';
 import { WebPushCard } from '@/components/web-push-card';
 import { Alert } from '@/lib/alert';
 import { api, getMe, hasNoProfile, homeOf, messageOf, type Me } from '@/lib/api';
+import { useTrial } from '@/lib/trial';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -17,6 +18,7 @@ import {
 
 /** 강사로 가입했지만 관리자가 아직 승인하지 않았거나 거절한 사람의 첫 화면 */
 export default function PendingScreen() {
+	const trial = useTrial();
 	const [me, setMe] = useState<Me | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [agency, setAgency] = useState('');
@@ -43,9 +45,10 @@ export default function PendingScreen() {
 		}
 	}, []);
 
+	const trying = !!trial;
 	useEffect(() => {
-		void load();
-	}, [load]);
+		if (!trying) void load();
+	}, [load, trying]);
 
 	const run = async (job: () => Promise<unknown>) => {
 		if (busy) return;
@@ -87,6 +90,31 @@ export default function PendingScreen() {
 				},
 			],
 		);
+
+	if (trial) {
+		return (
+			<OceanShell
+				title="승인을 기다리고 있어요"
+				subtitle="관리자가 강사 정보를 확인하고 있어요. 승인되면 바로 시작할 수 있어요.">
+				<View style={styles.card}>
+					<Text style={styles.info}>이름 {trial.applicant?.name ?? '-'}</Text>
+					<Text style={styles.info}>협회 {trial.applicant?.agency ?? '-'}</Text>
+					<Text style={styles.info}>
+						강사번호 {trial.applicant?.instructorNo ?? '-'}
+					</Text>
+					<Pressable
+						role="button"
+						style={styles.button}
+						onPress={() => router.replace('/teacher')}>
+						<Text style={styles.buttonText}>승인된 다음 화면 보기</Text>
+					</Pressable>
+				</View>
+				<Pressable role="button" onPress={() => router.replace('/student')}>
+					<Text style={styles.link}>강사가 아니에요. 학생으로 바꾸기</Text>
+				</Pressable>
+			</OceanShell>
+		);
+	}
 
 	if (loadError) {
 		return (

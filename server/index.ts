@@ -748,9 +748,8 @@ app.get("/api/timetable", signedIn, async (c) => {
   });
 });
 
-/** 선생님이 직접 적는 일정. 학생들의 시간표에도 보인다. */
-app.post("/api/teacher/events", teacher, async (c) => {
-  const b = await body(c);
+/** 일정에 적은 값을 확인해서 title, start_date, end_date, start_time, memo 순서로 돌려준다. */
+function eventOf(b: Body) {
   const title = required(b, "title", 60);
   const date = required(b, "date", 10);
   const time = text(b, "time", 5);
@@ -760,9 +759,26 @@ app.post("/api/teacher/events", teacher, async (c) => {
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, "시각은 19:30처럼 적어 주세요.");
   if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 60) throw new HttpError(400, "며칠 동안인지 1에서 60 사이로 적어 주세요.");
   const end = new Date(Date.parse(date) + (days - 1) * 86400_000).toISOString().slice(0, 10);
-  await c.env.DB.prepare("insert into teacher_events (id, teacher_id, title, start_date, end_date, start_time, memo) values (?, ?, ?, ?, ?, ?, ?)")
-    .bind(id(), c.get("userId"), title, date, end, time || null, memo)
+  return [title, date, end, time || null, memo] as const;
+}
+
+/** 선생님이 직접 적는 일정. 학생들의 시간표에도 보인다. */
+app.post("/api/teacher/events", teacher, async (c) => {
+  const event = eventOf(await body(c));
+  await c.env.DB.prepare("insert into teacher_events (title, start_date, end_date, start_time, memo, id, teacher_id) values (?, ?, ?, ?, ?, ?, ?)")
+    .bind(...event, id(), c.get("userId"))
     .run();
+  return c.json({ ok: true });
+});
+
+app.put("/api/teacher/events/:id", teacher, async (c) => {
+  const event = eventOf(await body(c));
+  const { meta } = await c.env.DB.prepare(
+    "update teacher_events set title = ?, start_date = ?, end_date = ?, start_time = ?, memo = ? where id = ? and teacher_id = ?",
+  )
+    .bind(...event, c.req.param("id"), c.get("userId"))
+    .run();
+  if (!meta.changes) throw new HttpError(404, "없는 일정이에요.");
   return c.json({ ok: true });
 });
 

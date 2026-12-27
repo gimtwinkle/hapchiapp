@@ -4,6 +4,16 @@ const TYPES: Record<string, string> = {
 	scuba: '스쿠버',
 };
 
+/** 선생님이 직접 적은 일정 */
+export type TeacherEvent = {
+	id: string;
+	title: string;
+	start_date: string;
+	end_date: string;
+	start_time: string | null;
+	memo: string | null;
+};
+
 export const lessonType = (type: string) => TYPES[type] ?? type;
 
 /** 2027-03-04 → 3월 4일 (목) */

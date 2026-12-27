@@ -13,6 +13,7 @@ import {
   messageOf,
   signIn,
 } from "@/lib/api";
+import { finishTrialSignup, getTrial } from "@/lib/trial";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -49,6 +50,11 @@ export default function LoginScreen() {
     if (!email.trim() || !password) {
       Alert.alert("입력 확인", "이메일과 비밀번호를 입력해주세요.");
 
+      return;
+    }
+
+    if (getTrial()) {
+      finishTrialSignup(validRole);
       return;
     }
 
