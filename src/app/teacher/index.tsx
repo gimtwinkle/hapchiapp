@@ -188,6 +188,18 @@ export default function TeacherHomePage() {
 
 		try {
 			await answer(items, approve);
+			// 보던 자리 그대로 두고 처리한 줄만 바로 없앤다.
+			const left = ({ id }: { id: string }) =>
+				!items.some((item) => item.id === id);
+			setHome(
+				(now) =>
+					now && {
+						...now,
+						registrations: now.registrations.filter(left),
+						tasks: now.tasks.filter(left),
+						schedules: now.schedules.filter(left),
+					},
+			);
 		} catch (error) {
 			Alert.alert('처리 실패', messageOf(error));
 		}
