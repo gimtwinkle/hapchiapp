@@ -1170,6 +1170,37 @@ app.post("/api/admin/role", admin, async (c) => {
   return c.json({ ok: true });
 });
 
+/** 초기화할 기록의 주인. 내가 학생인 기록이거나 내가 선생님인 기록이다. */
+const RESET = { student: "student_id", teacher: "teacher_id" } as const;
+
+/** 관리자가 시험하느라 쌓은 자기 기록이 얼마나 되는지 */
+app.get("/api/admin/reset", admin, async (c) => {
+  const count = (mine: string) =>
+    c.env.DB.prepare(
+      `select (select count(*) from teacher_requests where ${mine} = ?1) as courses,
+         (select count(*) from student_tasks where ${mine} = ?1) as tasks,
+         (select count(*) from schedule_requests where ${mine} = ?1) as schedules,
+         (select count(*) from (
+            select student_id from teacher_requests where ${mine} = ?1 union select student_id from teacher_students where ${mine} = ?1
+            union select student_id from student_tasks where ${mine} = ?1 union select student_id from schedule_requests where ${mine} = ?1
+          ) where student_id <> ?1) as others`,
+    ).bind(c.get("userId"));
+  const [asStudent, asTeacher] = await c.env.DB.batch([count(RESET.student), count(RESET.teacher)]);
+  return c.json({ student: asStudent.results[0], teacher: asTeacher.results[0] });
+});
+
+/** 관리자가 자기 기록을 지운다. 계정과 설정(풀장, 단체, 직접 등록한 일정, 자격증)은 남긴다. */
+app.post("/api/admin/reset", admin, async (c) => {
+  const { as } = await body(c);
+  if (as !== "teacher" && as !== "student") throw new HttpError(400, "지울 기록을 선택해 주세요.");
+  await c.env.DB.batch(
+    ["lessons", "schedule_requests", "student_tasks", "teacher_students", "teacher_requests"].map((table) =>
+      c.env.DB.prepare(`delete from ${table} where ${RESET[as]} = ?`).bind(c.get("userId")),
+    ),
+  );
+  return c.json({ ok: true });
+});
+
 /** 강사 초대 링크를 만든다. 한 명만 쓸 수 있다. */
 app.post("/api/admin/teacher-invites", admin, async (c) => {
   const token = id().replaceAll("-", "");
