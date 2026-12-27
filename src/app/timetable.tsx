@@ -12,7 +12,7 @@ import {
 	timeRange,
 	type TeacherEvent,
 } from '@/lib/lesson';
-import { STAGES, type RequestRow } from '@/lib/request';
+import { STAGES, teacherStep, type RequestRow } from '@/lib/request';
 import { goBack } from '@/lib/navigation';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -33,6 +33,8 @@ type Lesson = {
 	/** 내 수업이거나 내 학생의 수업이면 그 신청과 단계 */
 	request_id: string | null;
 	stage: RequestRow['stage'] | null;
+	/** 학생이 입금했다고 알린 시각 */
+	sent_at: string | null;
 	lesson_type: string;
 	lesson_date: string;
 	start_time: string | null;
@@ -242,7 +244,7 @@ export default function TimetableScreen() {
 											{timeRange(lesson.start_time, lesson.end_time)} ·{' '}
 											{events.find(({ id }) => id === lesson.event_id)?.title ??
 												lesson.pool_name}
-											{stageOf(lesson) ? ` · ${stageOf(lesson)}` : ''}
+											{lesson.stage ? ` · ${teacherStep({ stage: lesson.stage, sent_at: lesson.sent_at })}` : ''}
 										</Text>
 										<Pressable
 											role="link"

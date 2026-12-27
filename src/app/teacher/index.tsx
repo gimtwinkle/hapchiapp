@@ -13,7 +13,8 @@ import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, getMe, homeOf, isSignedOut, messageOf } from '@/lib/api';
 import { dayName, lessonType, timeRange } from '@/lib/lesson';
-import { won, type RequestRow as Schedule } from '@/lib/request';
+import { StepList, type Progress } from '@/components/step-list';
+import { TEACHER_STEPS, teacherStep, won } from '@/lib/request';
 import { registerAndSavePushToken } from '@/lib/pushNotifications';
 import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -66,8 +67,8 @@ type TeacherHome = {
 	})[];
 	/** 수업을 신청한 학생들의 수행과제 전부 */
 	student_tasks: Task[];
-	/** 승인했지만 아직 확정하지 않은 신청 */
-	progress: Schedule[];
+	/** 진행 중인 신청과 앞으로 있을 확정된 수업 */
+	progress: Progress[];
 	/** 아직 확인하지 않은 과정 수업료 */
 	tuitions: {
 		id: string;
@@ -518,10 +519,38 @@ export default function TeacherHomePage() {
 
 			{home.progress.length ? (
 				<View style={styles.card}>
-					<Text style={styles.sectionTitle}>📅 입금과 예약 진행 중</Text>
-					{home.progress.map((request) => (
-						<RequestRow key={request.id} request={request} as="teacher" />
-					))}
+					<Text style={styles.sectionTitle}>📅 수업 진행 상황</Text>
+					{TEACHER_STEPS.map((step) => {
+						const rows = home.progress.filter((r) => teacherStep(r) === step);
+						if (!rows.length) return null;
+						// 확정된 수업은 가까운 것만 보여준다. 나머지는 시간표에 있다.
+						const shown = step === '확정 완료' ? rows.slice(0, 5) : rows;
+						return (
+							<View key={step}>
+								<Text style={styles.stepName}>
+									{step} {rows.length}
+								</Text>
+								{step === '입금 확인할 차례' || step === '풀장 예약할 차례' ? (
+									<StepList
+										rows={rows}
+										to={step === '입금 확인할 차례' ? 'paid' : 'confirmed'}
+										onDone={() => load(true)}
+									/>
+								) : (
+									shown.map((request) => (
+										<RequestRow key={request.id} request={request} as="teacher" />
+									))
+								)}
+								{shown.length < rows.length ? (
+									<Pressable role="link" onPress={() => router.push('/timetable')}>
+										<Text style={styles.moreClasses}>
+											시간표에서 {rows.length - shown.length}개 더 보기 ›
+										</Text>
+									</Pressable>
+								) : null}
+							</View>
+						);
+					})}
 				</View>
 			) : null}
 
@@ -634,6 +663,8 @@ const styles = StyleSheet.create({
 		borderTopWidth: 1,
 		borderTopColor: P.line,
 	},
+	stepName: { marginTop: 14, fontSize: 14, fontWeight: '700', color: P.teal },
+	moreClasses: { paddingVertical: 12, fontSize: 14, fontWeight: '700', color: P.teal },
 	sectionTitle: {
 		marginBottom: 12,
 		fontSize: 16,
