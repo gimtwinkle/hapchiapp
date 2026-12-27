@@ -98,6 +98,8 @@ export type Me = {
 	email: string | null;
 	/** 로그인에 쓰는 이메일. 카카오로 가입한 사람은 null */
 	login_email: string | null;
+	/** 내 자격증 사진을 저장한 시각. 없으면 null */
+	certificate: string | null;
 	phone: string | null;
 	foot_size: string | null;
 	level: string | null;

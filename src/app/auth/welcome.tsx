@@ -42,6 +42,7 @@ export default function WelcomeScreen() {
 	const [name, setName] = useState('');
 	const [agency, setAgency] = useState('AIDA');
 	const [instructorNo, setInstructorNo] = useState('');
+	const [phone, setPhone] = useState('');
 	const [saving, setSaving] = useState(false);
 	const [invited, setInvited] = useState(false);
 
@@ -95,6 +96,7 @@ export default function WelcomeScreen() {
 						? {
 								instructorAgency: agency,
 								instructorNo,
+								phone,
 								invite: savedTeacherInvite(),
 							}
 						: null),
@@ -155,6 +157,18 @@ export default function WelcomeScreen() {
 
 				{role === 'teacher' ? (
 					<>
+						<Text style={styles.label}>전화번호 (나중에 등록해도 돼요)</Text>
+						<TextInput
+							aria-label="전화번호"
+							style={styles.input}
+							placeholder="010-0000-0000"
+							placeholderTextColor={P.placeholder}
+							keyboardType="phone-pad"
+							maxLength={40}
+							value={phone}
+							onChangeText={setPhone}
+						/>
+
 						<Text style={styles.label}>협회</Text>
 						<View style={styles.row}>
 							{agencies.map((value) => (

@@ -1,4 +1,5 @@
 import { P } from '@/constants/palette';
+import { CertificateField } from '@/components/certificate-field';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
@@ -209,6 +210,8 @@ export default function StudentProfilePage() {
 						onChangeText={setLevel}
 						placeholder="예: 체험, AIDA1, AIDA2"
 					/>
+
+					<CertificateField />
 
 					<Text style={styles.label}>신청 과정 *</Text>
 
