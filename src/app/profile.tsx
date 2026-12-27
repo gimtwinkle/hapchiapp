@@ -1,4 +1,5 @@
 import { P } from '@/constants/palette';
+import { CertificateField } from '@/components/certificate-field';
 import { RoleCard } from '@/components/role-card';
 import { Alert } from '@/lib/alert';
 import {
@@ -160,6 +161,10 @@ export default function ProfileScreen() {
 									정보라 바꿀 수 없어요)
 								</Text>
 							) : null}
+						</View>
+
+						<View style={styles.card}>
+							<CertificateField />
 						</View>
 
 						{student ? (

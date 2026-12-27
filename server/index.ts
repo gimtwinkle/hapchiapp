@@ -95,7 +95,7 @@ app.get("/api/providers", (c) => c.json({ email: canEmail(c.env), kakao: !!c.env
 function newProfile(b: Body) {
   const role = b.role as Role;
   if (role !== "teacher" && role !== "student") throw new HttpError(400, "역할을 선택해 주세요.");
-  return { role, name: required(b, "name", 40), ...(role === "teacher" ? instructor(b) : { agency: null, instructorNo: null }) };
+  return { role, name: required(b, "name", 40), ...(role === "teacher" ? { ...instructor(b), phone: text(b, "phone", 40) || null } : { agency: null, instructorNo: null, phone: null }) };
 }
 
 const instructor = (b: Body) => ({
@@ -106,10 +106,10 @@ const instructor = (b: Body) => ({
 /** 이미 있으면 그대로 둔다. 강사는 관리자가 승인할 때까지 pending이다. */
 const saveProfile = (c: C, userId: string, p: ReturnType<typeof newProfile>) =>
   c.env.DB.prepare(
-    `insert into profiles (id, role, name, instructor_agency, instructor_no, instructor_verification_status)
-     select id, ?, ?, ?, ?, ? from "user" where id = ? on conflict (id) do nothing`,
+    `insert into profiles (id, role, name, phone, instructor_agency, instructor_no, instructor_verification_status)
+     select id, ?, ?, ?, ?, ?, ? from "user" where id = ? on conflict (id) do nothing`,
   )
-    .bind(p.role, p.name, p.agency, p.instructorNo, p.role === "teacher" ? "pending" : null, userId)
+    .bind(p.role, p.name, p.phone, p.agency, p.instructorNo, p.role === "teacher" ? "pending" : null, userId)
     .run();
 
 /**
@@ -334,6 +334,7 @@ const VERIFIED = `(u."emailVerified" = 1 or exists (select 1 from account a wher
 app.get("/api/me", signedIn, async (c) => {
   const me = await c.env.DB.prepare(
     `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email, ${LOGIN_EMAIL} as login_email,
+            (select updated_at from certificates where user_id = p.id) as certificate,
             p.is_admin, p.role_request, p.instructor_agency, p.instructor_no, p.instructor_verification_status as teacher_status
      from profiles p join "user" u on u.id = p.id where p.id = ?`,
   )
@@ -344,6 +345,48 @@ app.get("/api/me", signedIn, async (c) => {
   const from = me.role === "teacher" ? String(me.id) : (await myTeacher(c))?.id;
   const brand = from ? await brandOf(c.env, "teacher_id", from) : undefined;
   return c.json({ ...me, brand, is_admin: !!me.is_admin, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
+});
+
+// ---------- 내 자격증 ----------
+// 개인정보가 적힌 사진이라 본인에게만 보낸다.
+
+app.get("/api/certificate", signedIn, async (c) => {
+  const row = await c.env.DB.prepare("select image from certificates where user_id = ?").bind(c.get("userId")).first<{ image: number[] }>();
+  if (!row) throw new HttpError(404, "등록한 자격증이 없어요.");
+  return c.body(new Uint8Array(row.image), 200, {
+    "Content-Type": "image/jpeg",
+    "X-Content-Type-Options": "nosniff",
+    // 풀장에서 인터넷이 느려도 바로 보이도록 본인 브라우저에 간직한다. 사진을 바꾸면 주소(?v=)가 달라진다.
+    "Cache-Control": "private, max-age=2592000",
+    Vary: "Cookie",
+  });
+});
+
+/** image: JPEG의 base64 */
+app.put("/api/certificate", signedIn, async (c) => {
+  if (Number(c.req.header("Content-Length") ?? 0) > 1_500_000) throw new HttpError(400, "사진이 너무 커요.");
+  const { image } = await body(c);
+  let bytes: Uint8Array | null = null;
+  try {
+    if (typeof image === "string" && image.length <= 1_400_000) bytes = Uint8Array.from(atob(image), (x) => x.charCodeAt(0));
+  } catch {}
+  if (!bytes || bytes.length < 100 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    throw new HttpError(400, "자격증으로 쓸 수 없는 사진이에요.");
+  }
+  const at = now();
+  const { meta } = await c.env.DB.prepare(
+    `insert into certificates (user_id, image, updated_at) select id, ?, ? from profiles where id = ?
+     on conflict (user_id) do update set image = excluded.image, updated_at = excluded.updated_at`,
+  )
+    .bind(bytes, at, c.get("userId"))
+    .run();
+  if (!meta.changes) throw new HttpError(404, "가입을 아직 마치지 않았어요.", "NO_PROFILE");
+  return c.json({ updated_at: at });
+});
+
+app.delete("/api/certificate", signedIn, async (c) => {
+  await c.env.DB.prepare("delete from certificates where user_id = ?").bind(c.get("userId")).run();
+  return c.json({ ok: true });
 });
 
 // ---------- 학생 ----------

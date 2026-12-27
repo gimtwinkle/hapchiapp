@@ -28,6 +28,7 @@ export default function SignupScreen() {
 
 	const [name, setName] = useState('');
 	const [email, setEmail] = useState('');
+	const [phone, setPhone] = useState('');
 	const [password, setPassword] = useState('');
 	const [passwordConfirm, setPasswordConfirm] = useState('');
 
@@ -101,6 +102,7 @@ export default function SignupScreen() {
 							? {
 									instructorAgency,
 									instructorNo: instructorNo.trim(),
+									phone,
 									invite: savedTeacherInvite(),
 								}
 							: null),
@@ -161,6 +163,22 @@ export default function SignupScreen() {
 					value={email}
 					onChangeText={setEmail}
 				/>
+
+				{isTeacher ? (
+					<>
+						<Text style={styles.label}>전화번호 (나중에 등록해도 돼요)</Text>
+						<TextInput
+							aria-label="전화번호"
+							style={styles.input}
+							placeholder="010-0000-0000"
+							placeholderTextColor={P.placeholder}
+							keyboardType="phone-pad"
+							maxLength={40}
+							value={phone}
+							onChangeText={setPhone}
+						/>
+					</>
+				) : null}
 
 				<Text style={styles.label}>비밀번호</Text>
 				<TextInput

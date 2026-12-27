@@ -96,6 +96,15 @@ export default function FindTeacherPage() {
 				</Pressable>
 			</View>
 
+			{changing ? null : (
+				<Pressable
+					role="button"
+					style={styles.later}
+					onPress={() => router.replace('/student')}>
+					<Text style={styles.laterText}>선생님은 나중에 등록할게요</Text>
+				</Pressable>
+			)}
+
 			<FlatList
 				data={teachers}
 				keyExtractor={(item) => item.id}
@@ -164,6 +173,7 @@ const styles = StyleSheet.create({
 	},
 	input: {
 		flex: 1,
+		minWidth: 0, // 없으면 좁은 화면에서 검색 버튼이 밀려난다
 		height: 52,
 		borderRadius: 12,
 		backgroundColor: '#fff',
@@ -183,6 +193,17 @@ const styles = StyleSheet.create({
 	searchButtonText: {
 		color: '#fff',
 		fontWeight: '600',
+	},
+	later: {
+		minHeight: 44,
+		marginTop: 8,
+		alignItems: 'center',
+		justifyContent: 'center',
+	},
+	laterText: {
+		fontSize: 14,
+		fontWeight: '600',
+		color: P.muted,
 	},
 	list: {
 		paddingTop: 20,

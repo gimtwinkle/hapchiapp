@@ -5,6 +5,7 @@ import { OceanHeader } from "@/components/ocean";
 import { RoleSwitch } from "@/components/role-switch";
 import { PushPrompt } from "@/components/push-prompt";
 import { PhoneLink } from "@/components/phone-link";
+import { CertificateButton } from "@/components/certificate-button";
 import { InviteButton } from "@/components/invite-button";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
@@ -145,12 +146,12 @@ export default function StudentHomePage() {
 
     Alert.alert(
       "정보 입력이 필요해요",
-      "자격증 발급과 수업 진행에 필요한 정보예요.\n이름, 전화번호, 발 사이즈를 입력해 주세요.",
+      "자격증 발급과 수업 진행에 필요한 정보예요.\n이름, 전화번호, 발 사이즈를 입력해 주세요.\n선생님은 나중에 등록해도 돼요.",
       [
         { text: "나중에", style: "cancel" },
         {
           text: "입력하기",
-          onPress: () => router.push("/student/find-teacher"),
+          onPress: () => router.push("/profile"),
         },
       ]
     );
@@ -197,6 +198,7 @@ export default function StudentHomePage() {
 
       {profile?.is_admin ? <RoleSwitch role="student" /> : null}
       <PushPrompt role="student" onAsked={askProfile} />
+      <CertificateButton />
       <WebPushCard ask />
       <AdminCard />
 
