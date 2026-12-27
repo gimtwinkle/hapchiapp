@@ -9,7 +9,12 @@ export interface Env {
   /** 세션을 서명하는 긴 임의 문자열. 비밀. */
   BETTER_AUTH_SECRET: string;
 
-  /** 인증 메일을 보내는 resend.com 키. 비밀. 없으면 배포된 앱에서는 가입할 수 없다. */
+  /** 카카오 로그인 (developers.kakao.com): REST API 키와 Client Secret. 없으면 버튼이 나오지 않는다. */
+  KAKAO_CLIENT_ID?: string;
+  /** 비밀. */
+  KAKAO_CLIENT_SECRET?: string;
+
+  /** 인증 메일을 보내는 resend.com 키. 비밀. 없으면 배포된 앱에 이메일 가입이 나오지 않는다. */
   RESEND_API_KEY?: string;
   /** 보내는 주소, 예: "DTOD Dive <login@example.com>" */
   EMAIL_FROM?: string;

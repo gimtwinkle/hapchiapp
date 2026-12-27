@@ -38,17 +38,6 @@ type ScheduleOptions = {
   pools: TeacherPool[];
 };
 
-type PoolSession = {
-  id: string;
-  pool_id: string;
-  session_number: number;
-  session_name: string;
-  start_time: string | null;
-  end_time: string | null;
-  day_type: "all" | "weekday" | "weekend" | "holiday";
-  note: string | null;
-};
-
 type LessonType = "freediving" | "mermaid" | "scuba";
 
 const LESSON_OPTIONS: {
@@ -72,14 +61,6 @@ const LESSON_OPTIONS: {
     emoji: "🫧",
   },
 ];
-
-function formatTime(value: string | null): string {
-  if (!value) {
-    return "-";
-  }
-
-  return value.slice(0, 5);
-}
 
 function toDateText(date: Date): string {
   const yyyy = date.getFullYear();
@@ -106,20 +87,16 @@ function isValidDate(value: string): boolean {
 
 export default function StudentScheduleRequestPage() {
   const [loading, setLoading] = useState(true);
-  const [sessionLoading, setSessionLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [pageError, setPageError] = useState<string | null>(null);
-  const [sessionError, setSessionError] = useState<string | null>(null);
 
   const [teacherId, setTeacherId] = useState("");
   const [teacherName, setTeacherName] = useState("선생님");
 
   const [teacherPools, setTeacherPools] = useState<TeacherPool[]>([]);
-  const [poolSessions, setPoolSessions] = useState<PoolSession[]>([]);
 
   const [selectedPoolId, setSelectedPoolId] = useState("");
-  const [selectedSessionId, setSelectedSessionId] = useState("");
   const [selectedLessonType, setSelectedLessonType] =
     useState<LessonType>("freediving");
 
@@ -131,17 +108,6 @@ export default function StudentScheduleRequestPage() {
   useEffect(() => {
     void loadScheduleRequestPage();
   }, []);
-
-  useEffect(() => {
-    if (!selectedPoolId) {
-      setPoolSessions([]);
-      setSelectedSessionId("");
-      setSessionError(null);
-      return;
-    }
-
-    void loadPoolSessions(selectedPoolId);
-  }, [selectedPoolId]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -174,9 +140,7 @@ export default function StudentScheduleRequestPage() {
       setTeacherId("");
       setTeacherName("선생님");
       setTeacherPools([]);
-      setPoolSessions([]);
       setSelectedPoolId("");
-      setSelectedSessionId("");
 
       const { teacher, pools } =
         await api<ScheduleOptions>("/student/schedule");
@@ -218,34 +182,9 @@ export default function StudentScheduleRequestPage() {
     }
   };
 
-  const loadPoolSessions = async (poolId: string) => {
-    try {
-      setSessionLoading(true);
-      setSessionError(null);
-      setPoolSessions([]);
-      setSelectedSessionId("");
-
-      const sessions = await api<PoolSession[]>(`/pools/${poolId}/sessions`);
-
-      setPoolSessions(sessions);
-
-      if (sessions.length === 1) {
-        setSelectedSessionId(sessions[0].id);
-      }
-    } catch (error) {
-      setSessionError(messageOf(error));
-    } finally {
-      setSessionLoading(false);
-    }
-  };
-
   const selectedTeacherPool = useMemo(() => {
     return teacherPools.find((item) => item.pool_id === selectedPoolId);
   }, [teacherPools, selectedPoolId]);
-
-  const selectedSession = useMemo(() => {
-    return poolSessions.find((item) => item.id === selectedSessionId);
-  }, [poolSessions, selectedSessionId]);
 
   const availableLessonOptions = useMemo(() => {
     if (!selectedTeacherPool) {
@@ -289,7 +228,6 @@ export default function StudentScheduleRequestPage() {
     }
 
     setSelectedPoolId(poolId);
-    setSelectedSessionId("");
   };
 
   const submitScheduleRequest = async () => {
@@ -333,11 +271,6 @@ export default function StudentScheduleRequestPage() {
       return;
     }
 
-    if (poolSessions.length > 0 && !selectedSession) {
-      Alert.alert("이용 시간 선택", "희망하는 이용 부수를 선택해 주세요.");
-      return;
-    }
-
     try {
       setSubmitting(true);
 
@@ -346,7 +279,6 @@ export default function StudentScheduleRequestPage() {
           poolId: selectedPoolId,
           lessonType: selectedLessonType,
           date: trimmedDate,
-          sessionId: selectedSession?.id ?? "",
           memo,
         },
       });
@@ -382,8 +314,7 @@ export default function StudentScheduleRequestPage() {
     !teacherId ||
     !selectedPoolId ||
     !lessonDate.trim() ||
-    availableLessonOptions.length === 0 ||
-    (poolSessions.length > 0 && !selectedSessionId);
+    availableLessonOptions.length === 0;
 
   if (loading) {
     return (
@@ -409,7 +340,7 @@ export default function StudentScheduleRequestPage() {
       <Text style={styles.title}>일정 요청</Text>
 
       <Text style={styles.description}>
-        {teacherName}에게 원하는 풀장과 이용 시간을 요청해 주세요.
+        {teacherName} 선생님께 원하는 풀장과 날짜를 요청해 주세요.
       </Text>
 
       {pageError ? (
@@ -510,111 +441,7 @@ export default function StudentScheduleRequestPage() {
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>2. 희망 이용 시간</Text>
-
-            <Text style={styles.sectionDescription}>
-              선택한 풀장의 이용 부수를 선택해 주세요.
-            </Text>
-
-            {sessionLoading ? (
-              <View style={styles.loadingCard}>
-                <ActivityIndicator size="small" color="#34B6D8" />
-
-                <Text style={styles.loadingCardText}>
-                  이용 시간을 불러오는 중...
-                </Text>
-              </View>
-            ) : sessionError ? (
-              <View style={styles.sessionErrorCard}>
-                <Text style={styles.sessionErrorTitle}>
-                  이용 시간 조회 실패
-                </Text>
-
-                <Text style={styles.sessionErrorText}>{sessionError}</Text>
-
-                <Pressable
-                  style={styles.smallRetryButton}
-                  onPress={() => void loadPoolSessions(selectedPoolId)}
-                >
-                  <Text style={styles.smallRetryButtonText}>다시 불러오기</Text>
-                </Pressable>
-              </View>
-            ) : poolSessions.length > 0 ? (
-              <View style={styles.sessionList}>
-                {poolSessions.map((session) => {
-                  const isSelected = selectedSessionId === session.id;
-
-                  return (
-                    <Pressable
-                      key={session.id}
-                      style={[
-                        styles.sessionCard,
-                        isSelected && styles.sessionCardSelected,
-                      ]}
-                      onPress={() => setSelectedSessionId(session.id)}
-                    >
-                      <View
-                        style={[
-                          styles.sessionNameBox,
-                          isSelected && styles.sessionNameBoxSelected,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.sessionName,
-                            isSelected && styles.sessionNameSelected,
-                          ]}
-                        >
-                          {session.session_name}
-                        </Text>
-                      </View>
-
-                      <View style={styles.sessionInfo}>
-                        <Text
-                          style={[
-                            styles.sessionTime,
-                            isSelected && styles.sessionTimeSelected,
-                          ]}
-                        >
-                          {formatTime(session.start_time)}
-                          {" ~ "}
-                          {formatTime(session.end_time)}
-                        </Text>
-
-                        {session.note ? (
-                          <Text style={styles.sessionNote}>{session.note}</Text>
-                        ) : null}
-                      </View>
-
-                      <View
-                        style={[
-                          styles.sessionRadio,
-                          isSelected && styles.radioOuterSelected,
-                        ]}
-                      >
-                        {isSelected ? <View style={styles.radioInner} /> : null}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : (
-              <View style={styles.manualCard}>
-                <Text style={styles.manualEmoji}>💬</Text>
-
-                <View style={styles.flex}>
-                  <Text style={styles.manualTitle}>시간 협의</Text>
-
-                  <Text style={styles.manualText}>
-                    등록된 이용 부수 정보가 없어 선생님과 시간을 협의해요.
-                  </Text>
-                </View>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>3. 수업 종류 선택</Text>
+            <Text style={styles.sectionTitle}>2. 수업 종류 선택</Text>
 
             {availableLessonOptions.length > 0 ? (
               <View style={styles.lessonGrid}>
@@ -654,7 +481,7 @@ export default function StudentScheduleRequestPage() {
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>4. 수업 날짜</Text>
+            <Text style={styles.sectionTitle}>3. 수업 날짜</Text>
 
             {Platform.OS === "web" ? (
               <WebDateInput
@@ -702,12 +529,12 @@ export default function StudentScheduleRequestPage() {
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>5. 전달할 내용</Text>
+            <Text style={styles.sectionTitle}>4. 전달할 내용</Text>
 
             <TextInput
               value={memo}
               onChangeText={setMemo}
-              placeholder="선생님께 전달할 요청사항을 적어 주세요."
+              placeholder="희망 시간과 전달할 내용을 적어 주세요. 예: 오전 10시쯤"
               placeholderTextColor="#9AB3BC"
               style={[styles.input, styles.memoInput]}
               multiline
@@ -872,15 +699,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 12,
   },
-  sessionRadio: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: "#B5D7E0",
-    alignItems: "center",
-    justifyContent: "center",
-  },
   radioOuterSelected: {
     borderColor: "#34B6D8",
   },
@@ -921,134 +739,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 10,
     fontWeight: "900",
-  },
-  loadingCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: "#D8F1F8",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadingCardText: {
-    marginLeft: 10,
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#6B8B97",
-  },
-  sessionList: {
-    gap: 10,
-  },
-  sessionCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#D8F1F8",
-    padding: 14,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  sessionCardSelected: {
-    backgroundColor: "#F4FCFF",
-    borderColor: "#34B6D8",
-    borderWidth: 2,
-  },
-  sessionNameBox: {
-    minWidth: 58,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: "#E8F8FC",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-    paddingHorizontal: 8,
-  },
-  sessionNameBoxSelected: {
-    backgroundColor: "#34B6D8",
-  },
-  sessionName: {
-    fontSize: 14,
-    fontWeight: "900",
-    color: "#1F8FB0",
-  },
-  sessionNameSelected: {
-    color: "#FFFFFF",
-  },
-  sessionInfo: {
-    flex: 1,
-  },
-  sessionTime: {
-    fontSize: 15,
-    fontWeight: "900",
-    color: "#31515C",
-  },
-  sessionTimeSelected: {
-    color: "#1F8FB0",
-  },
-  sessionNote: {
-    marginTop: 4,
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#7B98A2",
-  },
-  sessionErrorCard: {
-    backgroundColor: "#FFF4F4",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#FFD3D3",
-    padding: 16,
-  },
-  sessionErrorTitle: {
-    fontSize: 14,
-    fontWeight: "900",
-    color: "#C74848",
-  },
-  sessionErrorText: {
-    marginTop: 6,
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: "700",
-    color: "#A75D5D",
-  },
-  smallRetryButton: {
-    alignSelf: "flex-start",
-    marginTop: 12,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  smallRetryButtonText: {
-    fontSize: 12,
-    fontWeight: "900",
-    color: "#C74848",
-  },
-  manualCard: {
-    backgroundColor: "#FFF9E9",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#FFE5A3",
-    padding: 16,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  manualEmoji: {
-    fontSize: 27,
-    marginRight: 12,
-  },
-  manualTitle: {
-    fontSize: 15,
-    fontWeight: "900",
-    color: "#6F581E",
-  },
-  manualText: {
-    marginTop: 4,
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: "700",
-    color: "#927835",
   },
   lessonGrid: {
     flexDirection: "row",

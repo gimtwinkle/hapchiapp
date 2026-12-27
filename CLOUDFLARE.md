@@ -27,27 +27,37 @@ Node 22를 쓰세요. Node 23.5에서는 wrangler가 켜지지 않아요. (`nvm 
    npx wrangler secret put BETTER_AUTH_SECRET
    npx wrangler secret put VAPID_PUBLIC_KEY
    npx wrangler secret put VAPID_PRIVATE_KEY
-   npx wrangler secret put RESEND_API_KEY
-   npx wrangler secret put EMAIL_FROM
+   npx wrangler secret put KAKAO_CLIENT_ID
+   npx wrangler secret put KAKAO_CLIENT_SECRET
    ```
-   - 메일은 resend.com에서 보내는 도메인을 인증해야 다른 사람에게 갈 수 있어요. `EMAIL_FROM`은 `DTOD Dive <login@내도메인>`처럼 적어요.
-   - 메일 값이 없으면 배포된 앱에서 가입할 수 없어요.
+   - 카카오 값을 얻는 방법은 아래 "카카오 로그인"에 있어요.
+   - 이메일 가입도 쓰려면 `RESEND_API_KEY`와 `EMAIL_FROM`을 더 넣어요. 없으면 이메일 칸은 나오지 않아요.
+   - 메일은 resend.com에서 내 도메인을 인증해야 다른 사람에게 갈 수 있어요. `EMAIL_FROM`은 `DTOD Dive <login@내도메인>`처럼 적어요.
    - VAPID 키를 나중에 바꾸면 모두의 알림이 꺼져요.
 3. `npm run deploy:web` — 처음 배포할 때 D1이 만들어지고 `wrangler.jsonc`에 `database_id`가 채워져요.
 4. 처음 한 번, 그리고 `migrations/`에 파일이 늘 때마다 `npm run db:migrate`
 5. 처음 한 번 `npm run db:seed` (기본 과정 AIDA 1~4와 과제)
 6. 배포 주소가 `wrangler.jsonc`의 `APP_URL`과 다르면 고치고 다시 배포해요. 내 도메인을 연결했다면 `AUTH_HOSTS`에도 추가해요.
 
-## 풀장과 과정 넣기
-풀장은 처음에 비어 있어요. 넣기 전에는 일정 요청을 할 수 없어요.
+## 카카오 로그인
+developers.kakao.com에서 앱을 만들고 값을 얻어요.
+1. **REST API 키**가 `KAKAO_CLIENT_ID`, 그 키의 **클라이언트 시크릿**이 `KAKAO_CLIENT_SECRET`이에요. 시크릿은 사용 상태로 켜요.
+2. [카카오 로그인]을 켜고 Redirect URI에 아래 주소를 등록해요.
+   - `https://hapchiapp.whatev.workers.dev/api/auth/callback/kakao`
+   - 개발용: `http://localhost:8081/api/auth/callback/kakao`
 
-CSV를 SQL로 바꿔서 넣어요. 표는 `pools`, `pool_sessions`, `courses`, `course_tasks`가 돼요. 풀장을 먼저, 그 풀장의 이용 시간을 다음에 넣어요.
+카카오는 비즈 앱이 아니면 이메일을 주지 않아요. 그래서 처음 로그인하면 역할과 이름을 물어보고, 이메일은 화면에 나오지 않아요.
+카카오 로그인은 웹에서만 돼요. iOS·Android 앱에는 버튼이 나오지 않아요.
+
+## 풀장과 과정 넣기
+`npm run db:seed:pools`가 `seed/pools.sql`의 풀장을 넣어요. 풀장을 고치거나 더할 때는 그 파일을 고치고 다시 실행해요.
+
+다른 데이터는 CSV를 SQL로 바꿔서 넣어요. 표는 `pools`, `courses`, `course_tasks`가 돼요.
 ```
 node scripts/csv-to-sql.mjs pools pools.csv > pools.sql
 npx wrangler d1 execute hapchiapp --remote --file pools.sql
 ```
 - `pools.csv`의 첫 줄: `id,area,city,name,max_depth`
-- `pool_sessions.csv`의 첫 줄: `id,pool_id,session_number,session_name,start_time,end_time,day_type,is_active,note`
 - Supabase에서 내려받은 CSV도 그대로 쓸 수 있어요. 예전 과정을 가져온다면 `db:seed`는 하지 마세요. 과정이 두 벌 생겨요.
 
 ## iOS·Android 앱

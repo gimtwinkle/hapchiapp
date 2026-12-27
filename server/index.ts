@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { auth, canEmail } from "./auth";
+import { auth, canEmail, KAKAO_EMAIL } from "./auth";
 import type { Env } from "./env";
 import { notify } from "./notify";
 import { canPush, fromB64, isPushService } from "./push";
@@ -78,29 +78,52 @@ function decision(b: Body): boolean {
 
 // ---------- 로그인 ----------
 
-// 가입은 아래 /api/signup으로만 한다. 쓰지 않는 Better Auth 주소는 열지 않는다.
-const AUTH_PATHS = new Set(["sign-in/email", "sign-out", "verify-email"]);
+// 이메일 가입은 아래 /api/signup으로만 한다. 쓰지 않는 Better Auth 주소는 열지 않는다.
+const AUTH_PATHS = new Set(["sign-in/email", "sign-in/social", "callback/kakao", "sign-out", "verify-email"]);
 app.on(["GET", "POST"], "/api/auth/*", (c) => {
   const path = new URL(c.req.url).pathname.slice("/api/auth/".length);
   if (!AUTH_PATHS.has(path)) throw new HttpError(404, "없는 주소예요.");
   return auth(c.env).handler(c.req.raw);
 });
 
+/** 이 서버에서 쓸 수 있는 로그인 방법 */
+app.get("/api/providers", (c) => c.json({ email: canEmail(c.env), kakao: !!c.env.KAKAO_CLIENT_ID }));
+
+/** 가입할 때 받는 역할과 이름, 선생님이면 강사 정보 */
+function newProfile(b: Body) {
+  const role = b.role as Role;
+  if (role !== "teacher" && role !== "student") throw new HttpError(400, "역할을 선택해 주세요.");
+  const teacher = role === "teacher";
+  return {
+    role,
+    name: required(b, "name", 40),
+    agency: teacher ? required(b, "instructorAgency", 40) : null,
+    instructorNo: teacher ? required(b, "instructorNo", 80) : null,
+  };
+}
+
+/** 이미 있으면 그대로 둔다. 역할은 가입한 뒤에 바꿀 수 없다. */
+const saveProfile = (c: C, userId: string, p: ReturnType<typeof newProfile>) =>
+  c.env.DB.prepare(
+    `insert into profiles (id, role, name, instructor_agency, instructor_no, instructor_verification_status)
+     select id, ?, ?, ?, ?, ? from "user" where id = ? on conflict (id) do nothing`,
+  )
+    .bind(p.role, p.name, p.agency, p.instructorNo, p.role === "teacher" ? "pending" : null, userId)
+    .run();
+
 app.post("/api/signup", async (c) => {
   if (!canEmail(c.env)) throw new HttpError(503, "인증 메일 발송이 아직 설정되지 않아 가입할 수 없어요.");
 
   const b = await body(c);
-  const name = required(b, "name", 40);
+  const profile = newProfile(b);
+  const { name, role } = profile;
   const email = required(b, "email", 254).toLowerCase();
-  const role = b.role as Role;
-  if (role !== "teacher" && role !== "student") throw new HttpError(400, "역할을 선택해 주세요.");
+  // 카카오 가입자의 자리를 미리 차지하지 못하게 한다.
+  if (email.endsWith(KAKAO_EMAIL)) throw new HttpError(400, "이메일 주소를 확인해 주세요.");
   const password = b.password;
   if (typeof password !== "string" || password.length < 8 || password.length > 128) {
     throw new HttpError(400, "비밀번호는 8자 이상이어야 해요.");
   }
-  const teacher = role === "teacher";
-  const agency = teacher ? required(b, "instructorAgency", 40) : null;
-  const instructorNo = teacher ? required(b, "instructorNo", 80) : null;
 
   // 시도 횟수 제한이 걸리도록 Better Auth의 주소를 그대로 거친다.
   const headers = new Headers(c.req.raw.headers);
@@ -121,12 +144,7 @@ app.post("/api/signup", async (c) => {
   // 이미 가입된 이메일이면 Better Auth는 가짜 사용자를 돌려준다(가입 여부를 알려주지 않으려고).
   // 그때는 user 표에 그 id가 없으므로 아무것도 저장되지 않는다.
   const { user } = await res.json<{ user: { id: string } }>();
-  await c.env.DB.prepare(
-    `insert into profiles (id, role, name, instructor_agency, instructor_no, instructor_verification_status)
-     select id, ?, ?, ?, ?, ? from "user" where id = ?`,
-  )
-    .bind(role, name, agency, instructorNo, teacher ? "pending" : null, user.id)
-    .run();
+  await saveProfile(c, user.id, profile);
   return c.json({ ok: true });
 });
 
@@ -150,14 +168,23 @@ const only = (role: Role) => async (c: C, next: () => Promise<void>) => {
 const teacher = only("teacher");
 const student = only("student");
 
+/** 카카오로 처음 로그인한 사람이 역할과 이름을 정한다. */
+app.post("/api/profile", signedIn, async (c) => {
+  await saveProfile(c, c.get("userId"), newProfile(await body(c)));
+  return c.json({ ok: true });
+});
+
+/** 화면에 보여줄 이메일. 카카오 가입자의 대신 쓰는 주소는 숨긴다. */
+const EMAIL = `case when u.email like '%${KAKAO_EMAIL}' then null else u.email end`;
+
 app.get("/api/me", signedIn, async (c) => {
   const me = await c.env.DB.prepare(
-    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, u.email
+    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email
      from profiles p join "user" u on u.id = p.id where p.id = ?`,
   )
     .bind(c.get("userId"))
     .first();
-  if (!me) throw new HttpError(404, "사용자 역할 정보를 찾을 수 없어요.");
+  if (!me) return c.json({ error: "가입을 아직 마치지 않았어요.", code: "NO_PROFILE" }, 404);
   return c.json({ ...me, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
 });
 
@@ -166,12 +193,12 @@ app.get("/api/me", signedIn, async (c) => {
 /** 가장 최근에 연결된 선생님 */
 const myTeacher = (c: C) =>
   c.env.DB.prepare(
-    `select t.teacher_id as id, p.name, p.phone, u.email from teacher_students t
+    `select t.teacher_id as id, p.name, p.phone, ${EMAIL} as email from teacher_students t
      join profiles p on p.id = t.teacher_id join "user" u on u.id = t.teacher_id
      where t.student_id = ? order by t.created_at desc limit 1`,
   )
     .bind(c.get("userId"))
-    .first<{ id: string; name: string | null; phone: string | null; email: string }>();
+    .first<{ id: string; name: string | null; phone: string | null; email: string | null }>();
 
 app.get("/api/student/home", student, async (c) => {
   const me = c.get("userId");
@@ -205,8 +232,9 @@ app.get("/api/teachers", student, async (c) => {
   if (!q) return c.json([]);
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = await c.env.DB.prepare(
-    `select p.id, p.name, u.email from profiles p join "user" u on u.id = p.id
-     where p.role = 'teacher' and u."emailVerified" = 1 and (p.name like ?1 escape '\\' or u.email like ?1 escape '\\')
+    `select p.id, p.name, ${EMAIL} as email from profiles p join "user" u on u.id = p.id
+     where p.role = 'teacher' and (p.name like ?1 escape '\\' or ${EMAIL} like ?1 escape '\\')
+     and (u."emailVerified" = 1 or exists (select 1 from account a where a."userId" = u.id and a."providerId" = 'kakao'))
      order by p.name limit 30`,
   )
     .bind(like)
@@ -301,16 +329,6 @@ app.get("/api/student/schedule", student, async (c) => {
   return c.json({ teacher: { id: t.id, name: t.name }, pools: results.map(withBooleans) });
 });
 
-app.get("/api/pools/:id/sessions", signedIn, async (c) => {
-  const { results } = await c.env.DB.prepare(
-    `select id, pool_id, session_number, session_name, start_time, end_time, day_type, note
-     from pool_sessions where pool_id = ? and is_active = 1 order by session_number`,
-  )
-    .bind(c.req.param("id"))
-    .all();
-  return c.json(results);
-});
-
 const LESSON_TYPES = ["freediving", "mermaid", "scuba"];
 /** 한국 날짜로 오늘 (YYYY-MM-DD) */
 const today = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -328,7 +346,6 @@ app.post("/api/schedule-requests", student, async (c) => {
   const poolId = required(b, "poolId", 64);
   const type = required(b, "lessonType", 20);
   const date = required(b, "date", 10);
-  const sessionId = text(b, "sessionId", 64);
   const memo = text(b, "memo", 500) || null;
   if (!LESSON_TYPES.includes(type)) throw new HttpError(400, "수업 종류를 선택해 주세요.");
   if (!realDate(date) || date < today()) throw new HttpError(400, "오늘 이후의 날짜를 선택해 주세요.");
@@ -336,36 +353,23 @@ app.post("/api/schedule-requests", student, async (c) => {
   const t = await myTeacher(c);
   if (!t) throw new HttpError(403, "등록된 선생님이 없어요.");
   const db = c.env.DB;
-  const [pool, sessions] = await Promise.all([
-    // type은 위에서 정해진 세 값 중 하나로 확인했다.
-    db
-      .prepare(`select p.name from teacher_pools tp join pools p on p.id = tp.pool_id where tp.teacher_id = ? and tp.pool_id = ? and tp.can_${type} = 1`)
-      .bind(t.id, poolId)
-      .first<{ name: string }>(),
-    db
-      .prepare("select id, session_name, start_time, end_time from pool_sessions where pool_id = ? and is_active = 1")
-      .bind(poolId)
-      .all<{ id: string; session_name: string; start_time: string | null; end_time: string | null }>(),
-  ]);
+  // type은 위에서 정해진 세 값 중 하나로 확인했다.
+  const pool = await db
+    .prepare(`select p.name from teacher_pools tp join pools p on p.id = tp.pool_id where tp.teacher_id = ? and tp.pool_id = ? and tp.can_${type} = 1`)
+    .bind(t.id, poolId)
+    .first<{ name: string }>();
   if (!pool) throw new HttpError(400, "선생님이 이 풀장에서 하지 않는 수업이에요.");
-  const session = sessions.results.find((s) => s.id === sessionId);
-  if (sessions.results.length && !session) throw new HttpError(400, "희망하는 이용 부수를 선택해 주세요.");
-
-  const row = {
-    requested_session: session?.session_name ?? "시간 협의",
-    requested_start_time: session?.start_time ?? null,
-    requested_end_time: session?.end_time ?? null,
-  };
+  // 이용 시간은 선생님과 협의한다. 희망 시간은 학생이 memo에 적는다.
   await db
     .prepare(
-      `insert into schedule_requests (id, student_id, teacher_id, pool_id, lesson_type, requested_date, requested_session_id,
-       requested_session, requested_start_time, requested_end_time, memo) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `insert into schedule_requests (id, student_id, teacher_id, pool_id, lesson_type, requested_date, requested_session, memo)
+       values (?, ?, ?, ?, ?, ?, '시간 협의', ?)`,
     )
-    .bind(id(), me, t.id, poolId, type, date, session?.id ?? null, row.requested_session, row.requested_start_time, row.requested_end_time, memo)
+    .bind(id(), me, t.id, poolId, type, date, memo)
     .run();
   const pushed = await notify(c.env, t.id, {
     title: "새로운 일정 요청이 왔어요 📅",
-    body: `${c.get("name")}님이 ${date} ${when(row)} · ${pool.name} 일정을 요청했어요.`,
+    body: `${c.get("name")}님이 ${date} ${pool.name} 일정을 요청했어요.`,
     url: "/teacher",
   });
   return c.json({ ok: true, pushed });
@@ -434,7 +438,7 @@ app.get("/api/teacher/students", teacher, async (c) => {
   const me = c.get("userId");
   const [students, requests] = await Promise.all([
     c.env.DB.prepare(
-      `select t.id, p.name, p.phone, u.email, p.foot_size, p.level, p.memo from teacher_students t
+      `select t.id, p.name, p.phone, ${EMAIL} as email, p.foot_size, p.level, p.memo from teacher_students t
        join profiles p on p.id = t.student_id join "user" u on u.id = t.student_id
        where t.teacher_id = ? order by t.created_at desc`,
     )

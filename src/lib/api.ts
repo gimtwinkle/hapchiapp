@@ -33,6 +33,10 @@ export class ApiError extends Error {
 	}
 }
 
+/** 로그인은 했지만 역할과 이름을 아직 정하지 않음 (카카오로 처음 로그인) */
+export const hasNoProfile = (error: unknown) =>
+	error instanceof ApiError && error.code === 'NO_PROFILE';
+
 export const isSignedOut = (error: unknown) =>
 	error instanceof ApiError && error.status === 401;
 
@@ -88,7 +92,8 @@ export type Me = {
 	id: string;
 	role: Role;
 	name: string | null;
-	email: string;
+	/** 카카오로 가입한 사람은 null */
+	email: string | null;
 	phone: string | null;
 	foot_size: string | null;
 	level: string | null;
@@ -106,6 +111,28 @@ export async function signIn(email: string, password: string, role: Role) {
 	});
 
 	if (!WEB) await AsyncStorage.setItem(TOKEN, token);
+}
+
+export type Providers = { email: boolean; kakao: boolean };
+
+export async function getProviders(): Promise<Providers> {
+	const { email, kakao } = await api<Providers>('/providers');
+
+	// 카카오는 웹에서만 된다. iOS·Android 앱은 로그인하고 앱으로 돌아오는 길이 따로 필요하다.
+	return { email, kakao: kakao && WEB };
+}
+
+/** 카카오 로그인 화면으로 떠난다. 돌아오면 auth/welcome이 이어받는다. */
+export async function signInWithKakao(role: Role) {
+	const { url } = await api<{ url: string }>('/auth/sign-in/social', {
+		body: {
+			provider: 'kakao',
+			callbackURL: `/auth/welcome?role=${role}`,
+			errorCallbackURL: `/auth/login?role=${role}`,
+		},
+	});
+
+	window.location.assign(url);
 }
 
 export async function signOut() {

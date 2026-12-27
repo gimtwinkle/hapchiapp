@@ -2,8 +2,11 @@ import { betterAuth } from "better-auth";
 import { bearer } from "better-auth/plugins";
 import type { Env } from "./env";
 
+/** 카카오 가입자의 대신 쓰는 이메일 끝부분. 메일이 갈 수 없는 주소다. */
+export const KAKAO_EMAIL = "@users.kakao.invalid";
+
 /**
- * 이메일과 비밀번호 로그인. 계정과 세션은 D1에 있다.
+ * 카카오, 이메일과 비밀번호 로그인. 계정과 세션은 D1에 있다.
  * 웹은 쿠키로, iOS·Android 앱은 토큰(bearer)으로 로그인을 유지한다.
  */
 const cache = new WeakMap<Env, ReturnType<typeof makeAuth>>();
@@ -31,8 +34,27 @@ function makeAuth(env: Env) {
       expiresIn: 60 * 60 * 24,
       sendVerificationEmail: async ({ user, url }) => sendVerification(env, user.email, url),
     },
+    // 계정은 로그인 방법마다 따로다. 이메일이 같다고 합치면 남의 계정에 들어갈 길이 생긴다.
+    account: { accountLinking: { enabled: false } },
+    socialProviders: {
+      ...(env.KAKAO_CLIENT_ID && {
+        kakao: {
+          clientId: env.KAKAO_CLIENT_ID,
+          clientSecret: env.KAKAO_CLIENT_SECRET ?? "",
+          // 카카오 앱에서 켜지 않은 항목을 요청하면 로그인이 실패하므로 아무것도 더 요청하지 않는다.
+          disableDefaultScope: true,
+          // 비즈 앱이 아니면 카카오가 이메일을 주지 않는다. 대신 쓰는 주소이고 화면에는 보여주지 않는다.
+          mapProfileToUser: (p: { id: number | string }) => ({ email: `kakao-${p.id}${KAKAO_EMAIL}`, emailVerified: false }),
+        },
+      }),
+    },
     // Worker는 여러 곳에서 동시에 돌기 때문에 시도 횟수를 메모리가 아니라 D1에 센다.
-    rateLimit: { enabled: true, storage: "database" },
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      // 비밀번호를 맞혀 보는 길이 아니고, 수영장 와이파이처럼 여럿이 한 주소를 쓸 수 있어 넉넉하게 둔다.
+      customRules: { "/sign-in/social": { window: 10, max: 30 }, "/callback/*": { window: 10, max: 30 } },
+    },
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
     plugins: [bearer()],
   });
@@ -41,6 +63,7 @@ function makeAuth(env: Env) {
 export const canEmail = (env: Env) => !!(env.RESEND_API_KEY && env.EMAIL_FROM) || env.DEV_EMAIL_LOG === "1";
 
 async function sendVerification(env: Env, to: string, url: string) {
+  if (to.endsWith(KAKAO_EMAIL)) return; // 카카오 가입자: 받을 수 없는 주소
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
     if (env.DEV_EMAIL_LOG !== "1") throw new Error("email isn't set up");
     console.log(`\n[인증 메일] ${to}\n${url}\n`);

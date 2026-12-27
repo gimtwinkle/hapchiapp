@@ -1,8 +1,11 @@
+import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 export default function RequestCompletePage() {
 	const { teacherName } = useLocalSearchParams<{ teacherName?: string }>();
+
+	const hydrated = useHydrated();
 
 	return (
 		<View style={styles.container}>
@@ -10,8 +13,9 @@ export default function RequestCompletePage() {
 			<Text style={styles.title}>등록 요청을 보냈어요!</Text>
 
 			<Text style={styles.desc}>
-				{teacherName ?? '선생님'}께 앱푸시로 알려드렸어요.{'\n'}
-				선생님이 승인하면 알림으로 알려드릴게요.
+				{hydrated && teacherName ? `${teacherName} ` : ''}선생님이 요청을 확인할
+				때까지 기다려 주세요.{'\n'}
+				결과는 학생 홈에서 볼 수 있고, 알림을 켜 두면 바로 알려드려요.
 			</Text>
 
 			<Pressable
