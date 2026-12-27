@@ -1,0 +1,115 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+/**
+ * 서버(server/index.ts)와 이야기하기.
+ * 웹은 같은 주소의 쿠키로, iOS·Android 앱은 저장해 둔 토큰으로 로그인을 유지한다.
+ */
+const WEB = Platform.OS === 'web';
+const TOKEN = 'hapchiapp:token';
+
+function base(): string {
+	if (WEB) return '';
+
+	const url = process.env.EXPO_PUBLIC_API_URL;
+	if (url) return url.replace(/\/$/, '');
+
+	// 개발: Metro가 /api를 wrangler dev로 넘겨준다 (metro.config.js).
+	const host = __DEV__ ? Constants.expoConfig?.hostUri : null;
+	if (host) return `http://${host}`;
+
+	throw new Error('EXPO_PUBLIC_API_URL에 서버 주소를 넣어 주세요.');
+}
+
+export class ApiError extends Error {
+	constructor(
+		/** 0: 서버에 닿지 못함 */
+		public status: number,
+		message: string,
+		public code?: string,
+	) {
+		super(message);
+	}
+}
+
+export const isSignedOut = (error: unknown) =>
+	error instanceof ApiError && error.status === 401;
+
+export const messageOf = (error: unknown) =>
+	error instanceof Error ? error.message : '문제가 생겼어요.';
+
+export async function api<T = { ok: true }>(
+	path: string,
+	options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: object } = {},
+): Promise<T> {
+	const { body, method = body ? 'POST' : 'GET' } = options;
+	const headers: Record<string, string> = {};
+
+	if (body) headers['Content-Type'] = 'application/json';
+
+	if (!WEB) {
+		const token = await AsyncStorage.getItem(TOKEN);
+		if (token) headers.Authorization = `Bearer ${token}`;
+	}
+
+	const url = `${base()}/api${path}`;
+	let res: Response;
+
+	try {
+		res = await fetch(url, {
+			method,
+			headers,
+			body: body ? JSON.stringify(body) : undefined,
+			credentials: WEB ? 'same-origin' : 'omit',
+		});
+	} catch {
+		throw new ApiError(0, '인터넷 연결을 확인해 주세요.');
+	}
+
+	const data = await res.json().catch(() => null);
+
+	if (!res.ok) {
+		throw new ApiError(
+			res.status,
+			res.status === 429
+				? '잠시 후 다시 시도해 주세요.'
+				: (data?.error ?? '서버에 문제가 생겼어요.'),
+			data?.code,
+		);
+	}
+
+	return data as T;
+}
+
+export type Role = 'teacher' | 'student';
+
+export type Me = {
+	id: string;
+	role: Role;
+	name: string | null;
+	email: string;
+	phone: string | null;
+	foot_size: string | null;
+	level: string | null;
+	memo: string | null;
+	/** 웹 알림을 켤 때 쓰는 서버의 공개 키. 서버에 설정이 없으면 null */
+	push_key: string | null;
+};
+
+export const getMe = () => api<Me>('/me');
+
+export async function signIn(email: string, password: string, role: Role) {
+	const { token } = await api<{ token: string }>('/auth/sign-in/email', {
+		// callbackURL: 아직 인증 전이면 다시 보내는 메일의 버튼이 돌아올 곳
+		body: { email, password, callbackURL: `/auth/login?role=${role}` },
+	});
+
+	if (!WEB) await AsyncStorage.setItem(TOKEN, token);
+}
+
+export async function signOut() {
+	await api('/auth/sign-out', { body: {} });
+
+	if (!WEB) await AsyncStorage.removeItem(TOKEN);
+}

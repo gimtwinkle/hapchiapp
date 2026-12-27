@@ -1,82 +1,63 @@
-import Constants from 'expo-constants';
-import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { api } from "@/lib/api";
+import Constants from "expo-constants";
+import * as Device from "expo-device";
+import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
 
-Notifications.setNotificationHandler({
-	handleNotification: async () => ({
-		shouldShowAlert: true,
-		shouldPlaySound: true,
-		shouldSetBadge: false,
-		shouldShowBanner: true,
-		shouldShowList: true,
-	}),
-});
+/** iOS·Android 앱의 푸시. 보내는 일은 서버(server/notify.ts)가 한다. 웹은 webPush.ts. */
+async function getPushToken(): Promise<string | null> {
+  if (!Device.isDevice) {
+    console.log("PUSH SKIPPED: 실제 기기에서만 푸시 토큰을 발급할 수 있습니다.");
+    return null;
+  }
 
-export async function registerForPushNotificationsAsync() {
-	if (Platform.OS === 'web') {
-		console.log('웹에서는 Push Token을 발급받을 수 없어요.');
-		return null;
-	}
+  let { status } = await Notifications.getPermissionsAsync();
 
-	if (!Device.isDevice) {
-		console.log('푸시 알림은 실제 기기에서 테스트해야 해요.');
-		return null;
-	}
+  if (status !== "granted") {
+    ({ status } = await Notifications.requestPermissionsAsync());
+  }
 
-	const { status: existingStatus } = await Notifications.getPermissionsAsync();
-	let finalStatus = existingStatus;
+  if (status !== "granted") {
+    console.log("PUSH SKIPPED: 알림 권한이 허용되지 않았습니다.");
+    return null;
+  }
 
-	if (existingStatus !== 'granted') {
-		const { status } = await Notifications.requestPermissionsAsync();
-		finalStatus = status;
-	}
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "default",
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  }
 
-	if (finalStatus !== 'granted') {
-		console.log('푸시 알림 권한이 거부되었어요.');
-		return null;
-	}
+  const projectId =
+    Constants.expoConfig?.extra?.eas?.projectId ??
+    Constants.easConfig?.projectId;
 
-	const projectId =
-		Constants.expoConfig?.extra?.eas?.projectId ??
-		Constants.easConfig?.projectId;
+  if (!projectId) {
+    console.log("PUSH SKIPPED: EAS projectId가 없습니다.");
+    return null;
+  }
 
-	const tokenData = await Notifications.getExpoPushTokenAsync({
-		projectId,
-	});
-
-	return tokenData.data;
+  return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
 }
 
-export async function sendPushNotificationAsync({
-	to,
-	title,
-	body,
-	data,
-}: {
-	to: string;
-	title: string;
-	body: string;
-	data?: Record<string, unknown>;
-}) {
-	const response = await fetch('https://exp.host/--/api/v2/push/send', {
-		method: 'POST',
-		headers: {
-			Accept: 'application/json',
-			'Accept-Encoding': 'gzip, deflate',
-			'Content-Type': 'application/json',
-		},
-		body: JSON.stringify({
-			to,
-			sound: 'default',
-			title,
-			body,
-			data,
-		}),
-	});
+/** 로그인한 사람이 이 기기로 푸시를 받게 한다. 실패해도 화면은 계속 쓸 수 있어야 하므로 던지지 않는다. */
+export async function registerAndSavePushToken(): Promise<void> {
+  try {
+    const token = await getPushToken();
 
-	const result = await response.json();
-	console.log('PUSH RESULT:', result);
+    if (token) await api("/push-token", { method: "PUT", body: { token } });
+  } catch (error) {
+    console.error("PUSH REGISTER ERROR:", error);
+  }
+}
 
-	return result;
+/** 로그아웃하기 전에: 이 기기로 더는 푸시가 오지 않게 한다. */
+export async function removePushToken(): Promise<void> {
+  try {
+    await api("/push-token", { method: "PUT", body: { token: "" } });
+  } catch (error) {
+    console.error("PUSH REMOVE ERROR:", error);
+  }
 }

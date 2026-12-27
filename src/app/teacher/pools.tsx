@@ -1,9 +1,10 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { goBack } from '@/lib/navigation';
+import { api, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
 	ActivityIndicator,
-	Alert,
 	FlatList,
 	Pressable,
 	ScrollView,
@@ -74,76 +75,23 @@ export default function TeacherPoolsPage() {
 		});
 	}, [keyword, pools]);
 
-	const getCurrentUser = async () => {
-		const {
-			data: { user },
-			error,
-		} = await supabase.auth.getUser();
-
-		if (error) {
-			console.log('GET USER ERROR:', error);
-		}
-
-		return user;
-	};
-
 	const loadData = async () => {
 		try {
 			setLoading(true);
 
-			const user = await getCurrentUser();
+			const data = await api<{ pools: Pool[]; mine: TeacherPool[] }>(
+				'/teacher/pools',
+			);
 
-			if (!user) {
+			setPools(data.pools);
+			setTeacherPools(data.mine);
+		} catch (error) {
+			if (isSignedOut(error)) {
 				router.replace('/auth/login');
 				return;
 			}
 
-			const [
-				{ data: poolData, error: poolError },
-				{ data: teacherPoolData, error: teacherPoolError },
-			] = await Promise.all([
-				supabase
-					.from('pools')
-					.select('id, area, city, name, max_depth')
-					.order('area', { ascending: true })
-					.order('city', { ascending: true })
-					.order('name', { ascending: true }),
-
-				supabase
-					.from('teacher_pools')
-					.select(
-						'id, pool_id, is_main, can_freediving, can_mermaid, can_scuba',
-					)
-					.eq('teacher_id', user.id),
-			]);
-
-			console.log('POOL DATA:', poolData);
-			console.log('POOL ERROR:', poolError);
-			console.log('POOLS LENGTH:', poolData?.length);
-			console.log('TEACHER POOL DATA:', teacherPoolData);
-			console.log('TEACHER POOL ERROR:', teacherPoolError);
-
-			if (poolError) {
-				Alert.alert('풀장 조회 실패', poolError.message);
-				return;
-			}
-
-			if (teacherPoolError) {
-				Alert.alert('등록된 풀장 조회 실패', teacherPoolError.message);
-				return;
-			}
-
-			setPools((poolData ?? []) as Pool[]);
-			setTeacherPools((teacherPoolData ?? []) as TeacherPool[]);
-		} catch (error) {
-			console.log('LOAD POOLS UNKNOWN ERROR:', error);
-
-			Alert.alert(
-				'조회 실패',
-				error instanceof Error
-					? error.message
-					: '풀장 정보를 불러오지 못했어요.',
-			);
+			Alert.alert('조회 실패', messageOf(error));
 		} finally {
 			setLoading(false);
 		}
@@ -157,13 +105,6 @@ export default function TeacherPoolsPage() {
 		try {
 			setSavingPoolId(pool.id);
 
-			const user = await getCurrentUser();
-
-			if (!user) {
-				router.replace('/auth/login');
-				return;
-			}
-
 			const alreadyRegistered = teacherPools.some(
 				(item) => item.pool_id === pool.id,
 			);
@@ -173,53 +114,21 @@ export default function TeacherPoolsPage() {
 				return;
 			}
 
-			const shouldBeMainPool = teacherPools.length === 0;
+			const added = await api<TeacherPool>('/teacher/pools', {
+				body: { poolId: pool.id },
+			});
 
-			const { data, error } = await supabase
-				.from('teacher_pools')
-				.insert({
-					teacher_id: user.id,
-					pool_id: pool.id,
-					is_main: shouldBeMainPool,
-					can_freediving: true,
-					can_mermaid: false,
-					can_scuba: false,
-				})
-				.select('id, pool_id, is_main, can_freediving, can_mermaid, can_scuba')
-				.single();
-
-			console.log('INSERT TEACHER POOL DATA:', data);
-			console.log('INSERT TEACHER POOL ERROR:', error);
-
-			if (error) {
-				Alert.alert(
-					'등록 실패',
-					[error.message, error.details, error.hint].filter(Boolean).join('\n'),
-				);
-				return;
-			}
-
-			if (!data) {
-				Alert.alert('등록 실패', '등록 결과를 확인하지 못했어요.');
-				return;
-			}
-
-			setTeacherPools((prev) => [...prev, data as TeacherPool]);
+			setTeacherPools((prev) => [...prev, added]);
 			setKeyword('');
 
 			Alert.alert(
 				'등록 완료',
 				`${pool.name}을(를) 활동 풀장으로 등록했어요.${
-					shouldBeMainPool ? '\n첫 번째 풀장이라 대표 풀장으로 설정했어요.' : ''
+					added.is_main ? '\n첫 번째 풀장이라 대표 풀장으로 설정했어요.' : ''
 				}`,
 			);
 		} catch (error) {
-			console.log('REGISTER POOL UNKNOWN ERROR:', error);
-
-			Alert.alert(
-				'등록 실패',
-				error instanceof Error ? error.message : '풀장을 등록하지 못했어요.',
-			);
+			Alert.alert('등록 실패', messageOf(error));
 		} finally {
 			setSavingPoolId(null);
 		}
@@ -255,25 +164,7 @@ export default function TeacherPoolsPage() {
 		try {
 			setSavingPoolId(pool.id);
 
-			const user = await getCurrentUser();
-
-			if (!user) {
-				router.replace('/auth/login');
-				return;
-			}
-
-			const { error } = await supabase
-				.from('teacher_pools')
-				.delete()
-				.eq('id', teacherPool.id)
-				.eq('teacher_id', user.id);
-
-			console.log('DELETE TEACHER POOL ERROR:', error);
-
-			if (error) {
-				Alert.alert('삭제 실패', error.message);
-				return;
-			}
+			await api(`/teacher/pools/${pool.id}`, { method: 'DELETE' });
 
 			const remainingTeacherPools = teacherPools.filter(
 				(item) => item.id !== teacherPool.id,
@@ -287,12 +178,7 @@ export default function TeacherPoolsPage() {
 				await setMainPool(remainingTeacherPools[0].pool_id, false);
 			}
 		} catch (error) {
-			console.log('DELETE POOL UNKNOWN ERROR:', error);
-
-			Alert.alert(
-				'삭제 실패',
-				error instanceof Error ? error.message : '풀장을 삭제하지 못했어요.',
-			);
+			Alert.alert('삭제 실패', messageOf(error));
 		} finally {
 			setSavingPoolId(null);
 		}
@@ -306,41 +192,9 @@ export default function TeacherPoolsPage() {
 		try {
 			setSettingMainPoolId(poolId);
 
-			const user = await getCurrentUser();
-
-			if (!user) {
-				router.replace('/auth/login');
-				return;
-			}
-
 			const selectedPool = pools.find((pool) => pool.id === poolId);
 
-			const { error: resetError } = await supabase
-				.from('teacher_pools')
-				.update({ is_main: false })
-				.eq('teacher_id', user.id);
-
-			console.log('RESET MAIN POOL ERROR:', resetError);
-
-			if (resetError) {
-				Alert.alert('대표 풀장 설정 실패', resetError.message);
-				return;
-			}
-
-			const { error: mainError } = await supabase
-				.from('teacher_pools')
-				.update({ is_main: true })
-				.eq('teacher_id', user.id)
-				.eq('pool_id', poolId);
-
-			console.log('SET MAIN POOL ERROR:', mainError);
-
-			if (mainError) {
-				Alert.alert('대표 풀장 설정 실패', mainError.message);
-
-				await loadData();
-				return;
-			}
+			await api(`/teacher/pools/${poolId}/main`, { method: 'POST' });
 
 			setTeacherPools((prev) =>
 				prev.map((item) => ({
@@ -356,14 +210,7 @@ export default function TeacherPoolsPage() {
 				);
 			}
 		} catch (error) {
-			console.log('SET MAIN POOL UNKNOWN ERROR:', error);
-
-			Alert.alert(
-				'대표 풀장 설정 실패',
-				error instanceof Error
-					? error.message
-					: '대표 풀장을 설정하지 못했어요.',
-			);
+			Alert.alert('대표 풀장 설정 실패', messageOf(error));
 		} finally {
 			setSettingMainPoolId(null);
 		}
@@ -436,7 +283,7 @@ export default function TeacherPoolsPage() {
 			style={styles.container}
 			contentContainerStyle={styles.content}
 			keyboardShouldPersistTaps="handled">
-			<Pressable style={styles.backButton} onPress={() => router.back()}>
+			<Pressable style={styles.backButton} onPress={() => goBack('/teacher')}>
 				<Text style={styles.backText}>← 뒤로</Text>
 			</Pressable>
 

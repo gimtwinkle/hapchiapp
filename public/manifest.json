@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "DTOD Dive",
+  "short_name": "DTOD Dive",
+  "description": "프리다이빙 수업 일정과 수행 과제를 함께 관리해요",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#EAF8FF",
+  "theme_color": "#EAF8FF",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

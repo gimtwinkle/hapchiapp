@@ -1,8 +1,9 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { goBack } from '@/lib/navigation';
+import { api, getMe, isSignedOut, messageOf } from '@/lib/api';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
-	Alert,
 	KeyboardAvoidingView,
 	Platform,
 	Pressable,
@@ -50,51 +51,36 @@ export default function StudentProfilePage() {
 	}, []);
 
 	const loadUser = async () => {
-		const {
-			data: { user },
-		} = await supabase.auth.getUser();
+		try {
+			const me = await getMe();
 
-		if (!user) {
-			router.replace('/auth/login');
-			return;
-		}
+			setEmail(me.email);
+			setName(me.name ?? '');
+			setPhone(me.phone ?? '');
+			setFootSize(me.foot_size ?? '');
+			setLevel(me.level ?? '');
+			setMemo(me.memo ?? '');
+		} catch (error) {
+			if (isSignedOut(error)) {
+				router.replace('/auth/login');
+				return;
+			}
 
-		setEmail(user.email ?? '');
-
-		const { data: profile, error } = await supabase
-			.from('profiles')
-			.select('name, phone, foot_size, level, memo')
-			.eq('id', user.id)
-			.single();
-
-		console.log('PROFILE LOAD ERROR:', JSON.stringify(error));
-
-		if (profile) {
-			setName(profile.name ?? '');
-			setPhone(profile.phone ?? '');
-			setFootSize(profile.foot_size ?? '');
-			setLevel(profile.level ?? '');
-			setMemo(profile.memo ?? '');
+			Alert.alert('정보를 불러오지 못했어요', messageOf(error));
 		}
 	};
 
 	const loadCourses = async () => {
-		const { data, error } = await supabase
-			.from('courses')
-			.select(
-				'id, code, name, organization, course_type, required_sta, required_dyn, required_cwt, required_rescue, required_tow, prerequisite',
-			)
-			.eq('is_active', true)
-			.order('sort_order', { ascending: true });
+		try {
+			const data = await api<Course[]>('/courses');
 
-		console.log('COURSES ERROR:', JSON.stringify(error));
+			setCourses(data);
 
-		if (error) return;
-
-		setCourses(data ?? []);
-
-		if (data && data.length > 0) {
-			setSelectedCourseId(data[0].id);
+			if (data.length > 0) {
+				setSelectedCourseId(data[0].id);
+			}
+		} catch (error) {
+			console.log('COURSES ERROR:', error);
 		}
 	};
 
@@ -103,8 +89,6 @@ export default function StudentProfilePage() {
 	);
 
 	const submitProfile = async () => {
-		console.log('선생님께 전송하기 클릭');
-
 		if (loading) return;
 
 		if (!name || !phone || !email || !footSize || !selectedCourseId) {
@@ -128,62 +112,28 @@ export default function StudentProfilePage() {
 
 		setLoading(true);
 
-		const {
-			data: { user },
-			error: userError,
-		} = await supabase.auth.getUser();
-
-		console.log('USER:', user);
-		console.log('USER ERROR:', JSON.stringify(userError));
-
-		if (!user) {
-			setLoading(false);
-			router.replace('/auth/login');
-			return;
-		}
-
-		const { error: profileError } = await supabase
-			.from('profiles')
-			.update({
-				name,
-				phone,
-				foot_size: footSize,
-				level,
-				memo,
-			})
-			.eq('id', user.id);
-
-		console.log('PROFILE ERROR:', JSON.stringify(profileError));
-
-		if (profileError) {
-			setLoading(false);
-			Alert.alert('저장 실패', profileError.message);
-			return;
-		}
-
-		const { error: requestError } = await supabase
-			.from('teacher_requests')
-			.upsert(
-				{
-					student_id: user.id,
-					teacher_id: safeTeacherId,
-					status: 'pending',
-					course_id: selectedCourseId,
-					course_type: selectedCourse?.course_type ?? null,
-					course_code: selectedCourse?.code ?? null,
+		try {
+			await api('/student/requests', {
+				body: {
+					teacherId: safeTeacherId,
+					courseId: selectedCourseId,
+					name,
+					phone,
+					footSize,
+					level,
+					memo,
 				},
-				{
-					onConflict: 'student_id,teacher_id',
-				},
-			);
+			});
+		} catch (error) {
+			if (isSignedOut(error)) {
+				router.replace('/auth/login');
+				return;
+			}
 
-		console.log('REQUEST ERROR:', JSON.stringify(requestError));
-
-		setLoading(false);
-
-		if (requestError) {
-			Alert.alert('전송 실패', requestError.message);
+			Alert.alert('전송 실패', messageOf(error));
 			return;
+		} finally {
+			setLoading(false);
 		}
 
 		router.replace(
@@ -342,7 +292,7 @@ export default function StudentProfilePage() {
 					</Text>
 				</Pressable>
 
-				<Pressable style={styles.subButton} onPress={() => router.back()}>
+				<Pressable style={styles.subButton} onPress={() => goBack('/student/find-teacher')}>
 					<Text style={styles.subButtonText}>이전으로</Text>
 				</Pressable>
 			</ScrollView>

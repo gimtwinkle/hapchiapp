@@ -1,13 +1,11 @@
-import {
-	registerForPushNotificationsAsync,
-	sendPushNotificationAsync,
-} from '@/lib/pushNotifications';
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { registerAndSavePushToken } from '@/lib/pushNotifications';
+import { WebPushCard } from '@/components/web-push-card';
+import { api, getMe, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
 	ActivityIndicator,
-	Alert,
 	Platform,
 	Pressable,
 	RefreshControl,
@@ -17,80 +15,29 @@ import {
 	View,
 } from 'react-native';
 
-type TeacherProfile = {
-	id: string;
-	name: string | null;
-	email: string | null;
-	phone: string | null;
-	role: string | null;
-	push_token: string | null;
-};
-
-type StudentProfile = {
-	id: string;
-	name: string | null;
-	push_token: string | null;
-};
-
-type Pool = {
-	id: string;
-	name: string;
-	area: string;
-	city: string | null;
-	max_depth: number | null;
-};
-
-type ScheduleRequestRow = {
-	id: string;
-	student_id: string;
-	teacher_id: string;
-	pool_id: string;
-	lesson_type: string | null;
-	requested_date: string;
-	requested_session: string | null;
-	requested_start_time: string | null;
-	requested_end_time: string | null;
-	memo: string | null;
-	status: string;
-	created_at: string;
-	profiles: StudentProfile | StudentProfile[] | null;
-	pools: Pool | Pool[] | null;
-};
-
 type ScheduleRequest = {
 	id: string;
-	student_id: string;
-	teacher_id: string;
-	pool_id: string;
 	lesson_type: string | null;
 	requested_date: string;
 	requested_session: string | null;
 	requested_start_time: string | null;
 	requested_end_time: string | null;
 	memo: string | null;
-	status: string;
 	created_at: string;
-	student: StudentProfile | null;
-	pool: Pool | null;
+	student_name: string | null;
+	pool_name: string;
 };
 
-type DashboardCounts = {
-	students: number;
-	pools: number;
-	pendingRequests: number;
+type TeacherHome = {
+	name: string;
+	counts: {
+		students: number;
+		pools: number;
+		studentRequests: number;
+		taskRequests: number;
+	};
+	requests: ScheduleRequest[];
 };
-
-function normalizeRelation<T>(value: T | T[] | null): T | null {
-	if (!value) {
-		return null;
-	}
-
-	if (Array.isArray(value)) {
-		return value[0] ?? null;
-	}
-
-	return value;
-}
 
 function formatTime(value: string | null): string {
 	if (!value) {
@@ -156,237 +103,20 @@ export default function TeacherHomePage() {
 		null,
 	);
 
-	const [profile, setProfile] = useState<TeacherProfile | null>(null);
-
-	const [counts, setCounts] = useState<DashboardCounts>({
-		students: 0,
-		pools: 0,
-		pendingRequests: 0,
-	});
-
-	const [scheduleRequests, setScheduleRequests] = useState<ScheduleRequest[]>(
-		[],
-	);
+	const [home, setHome] = useState<TeacherHome | null>(null);
 
 	useEffect(() => {
 		void loadTeacherHome();
+		void registerAndSavePushToken();
 	}, []);
-
-	const getCurrentUser = async () => {
-		const {
-			data: { user },
-			error,
-		} = await supabase.auth.getUser();
-
-		if (error) {
-			console.log('GET TEACHER USER ERROR:', error);
-		}
-
-		return user;
-	};
-
-	const registerTeacherPushToken = async (teacherId: string) => {
-		try {
-			/*
-			 * Expo 웹에서는 앱 푸시 토큰을 발급할 수 없으므로
-			 * 모바일 환경에서만 등록한다.
-			 */
-			if (Platform.OS === 'web') {
-				console.log('TEACHER PUSH TOKEN SKIPPED: 웹 환경입니다.');
-				return;
-			}
-
-			const pushToken = await registerForPushNotificationsAsync();
-
-			console.log('TEACHER PUSH TOKEN:', pushToken);
-
-			if (!pushToken) {
-				console.log(
-					'TEACHER PUSH TOKEN 없음: 알림 권한 또는 실제 기기를 확인해 주세요.',
-				);
-				return;
-			}
-
-			const { error } = await supabase
-				.from('profiles')
-				.update({
-					push_token: pushToken,
-				})
-				.eq('id', teacherId);
-
-			console.log(
-				'SAVE TEACHER PUSH TOKEN ERROR:',
-				JSON.stringify(error, null, 2),
-			);
-
-			if (error) {
-				console.log('선생님 푸시 토큰 저장 실패:', error.message);
-			}
-		} catch (error) {
-			/*
-			 * 푸시 토큰 등록에 실패해도 선생님 홈은 정상적으로 보여야 한다.
-			 */
-			console.log('REGISTER TEACHER PUSH TOKEN ERROR:', error);
-		}
-	};
-
-	const loadTeacherProfile = async (
-		teacherId: string,
-	): Promise<TeacherProfile> => {
-		const { data, error } = await supabase
-			.from('profiles')
-			.select(
-				`
-				id,
-				name,
-				email,
-				phone,
-				role,
-				push_token
-			`,
-			)
-			.eq('id', teacherId)
-			.single();
-
-		console.log('TEACHER PROFILE:', data);
-		console.log('TEACHER PROFILE ERROR:', JSON.stringify(error, null, 2));
-
-		if (error) {
-			throw new Error(error.message);
-		}
-
-		if (!data) {
-			throw new Error('선생님 프로필을 찾지 못했어요.');
-		}
-
-		return data as TeacherProfile;
-	};
-
-	const loadDashboardCounts = async (teacherId: string) => {
-		const [studentResult, poolResult, requestResult] = await Promise.all([
-			supabase
-				.from('teacher_students')
-				.select('id', {
-					count: 'exact',
-					head: true,
-				})
-				.eq('teacher_id', teacherId),
-
-			supabase
-				.from('teacher_pools')
-				.select('id', {
-					count: 'exact',
-					head: true,
-				})
-				.eq('teacher_id', teacherId),
-
-			supabase
-				.from('schedule_requests')
-				.select('id', {
-					count: 'exact',
-					head: true,
-				})
-				.eq('teacher_id', teacherId)
-				.eq('status', 'pending'),
-		]);
-
-		console.log('STUDENT COUNT ERROR:', JSON.stringify(studentResult.error));
-		console.log('POOL COUNT ERROR:', JSON.stringify(poolResult.error));
-		console.log('REQUEST COUNT ERROR:', JSON.stringify(requestResult.error));
-
-		setCounts({
-			students: studentResult.count ?? 0,
-			pools: poolResult.count ?? 0,
-			pendingRequests: requestResult.count ?? 0,
-		});
-	};
-
-	const loadScheduleRequests = async (teacherId: string) => {
-		const { data, error } = await supabase
-			.from('schedule_requests')
-			.select(
-				`
-				id,
-				student_id,
-				teacher_id,
-				pool_id,
-				lesson_type,
-				requested_date,
-				requested_session,
-				requested_start_time,
-				requested_end_time,
-				memo,
-				status,
-				created_at,
-				profiles:student_id (
-					id,
-					name,
-					push_token
-				),
-				pools:pool_id (
-					id,
-					name,
-					area,
-					city,
-					max_depth
-				)
-			`,
-			)
-			.eq('teacher_id', teacherId)
-			.eq('status', 'pending')
-			.order('requested_date', {
-				ascending: true,
-			})
-			.order('created_at', {
-				ascending: false,
-			});
-
-		console.log('TEACHER SCHEDULE REQUESTS:', data);
-		console.log(
-			'TEACHER SCHEDULE REQUESTS ERROR:',
-			JSON.stringify(error, null, 2),
-		);
-
-		if (error) {
-			throw new Error(error.message);
-		}
-
-		const normalized = ((data ?? []) as ScheduleRequestRow[]).map(
-			(item): ScheduleRequest => ({
-				id: item.id,
-				student_id: item.student_id,
-				teacher_id: item.teacher_id,
-				pool_id: item.pool_id,
-				lesson_type: item.lesson_type,
-				requested_date: item.requested_date,
-				requested_session: item.requested_session,
-				requested_start_time: item.requested_start_time,
-				requested_end_time: item.requested_end_time,
-				memo: item.memo,
-				status: item.status,
-				created_at: item.created_at,
-				student: normalizeRelation(item.profiles),
-				pool: normalizeRelation(item.pools),
-			}),
-		);
-
-		setScheduleRequests(normalized);
-	};
 
 	const loadTeacherHome = useCallback(async () => {
 		try {
 			setLoading(true);
 
-			const user = await getCurrentUser();
+			const me = await getMe();
 
-			if (!user) {
-				router.replace('/auth/login');
-				return;
-			}
-
-			const teacherProfile = await loadTeacherProfile(user.id);
-
-			if (teacherProfile.role !== 'teacher') {
+			if (me.role !== 'teacher') {
 				Alert.alert('접근할 수 없어요', '선생님 계정으로 로그인해 주세요.', [
 					{
 						text: '확인',
@@ -397,27 +127,14 @@ export default function TeacherHomePage() {
 				return;
 			}
 
-			setProfile(teacherProfile);
-
-			/*
-			 * 홈 조회를 막지 않도록 푸시 토큰 등록은
-			 * 별도로 실행한다.
-			 */
-			void registerTeacherPushToken(user.id);
-
-			await Promise.all([
-				loadDashboardCounts(user.id),
-				loadScheduleRequests(user.id),
-			]);
+			setHome(await api<TeacherHome>('/teacher/home'));
 		} catch (error) {
-			console.log('LOAD TEACHER HOME ERROR:', error);
+			if (isSignedOut(error)) {
+				router.replace('/auth/login');
+				return;
+			}
 
-			Alert.alert(
-				'조회 실패',
-				error instanceof Error
-					? error.message
-					: '선생님 홈 정보를 불러오지 못했어요.',
-			);
+			Alert.alert('조회 실패', messageOf(error));
 		} finally {
 			setLoading(false);
 		}
@@ -432,44 +149,6 @@ export default function TeacherHomePage() {
 		}
 	};
 
-	const sendResultPushToStudent = async ({
-		request,
-		status,
-	}: {
-		request: ScheduleRequest;
-		status: 'approved' | 'rejected';
-	}) => {
-		try {
-			if (!request.student?.push_token) {
-				console.log('SCHEDULE RESULT PUSH SKIPPED: 학생 push_token 없음');
-				return;
-			}
-
-			const isApproved = status === 'approved';
-
-			await sendPushNotificationAsync({
-				to: request.student.push_token,
-				title: isApproved
-					? '일정 요청이 승인됐어요 ✅'
-					: '일정 요청을 확인해 주세요',
-				body: isApproved
-					? `${profile?.name ?? '선생님'} 선생님이 ${
-							request.requested_date
-						} ${formatRequestTime(request)} 일정을 승인했어요.`
-					: `${profile?.name ?? '선생님'} 선생님이 일정 요청을 승인하지 못했어요.`,
-				data: {
-					type: isApproved
-						? 'schedule_request_approved'
-						: 'schedule_request_rejected',
-					requestId: request.id,
-					status,
-				},
-			});
-		} catch (error) {
-			console.log('SEND SCHEDULE RESULT PUSH ERROR:', error);
-		}
-	};
-
 	const updateScheduleRequestStatus = async (
 		request: ScheduleRequest,
 		status: 'approved' | 'rejected',
@@ -481,65 +160,26 @@ export default function TeacherHomePage() {
 		try {
 			setProcessingRequestId(request.id);
 
-			const updatePayload =
-				status === 'approved'
-					? {
-							status: 'approved',
-							approved_at: new Date().toISOString(),
-						}
-					: {
-							status: 'rejected',
-							rejected_at: new Date().toISOString(),
-						};
-
-			const { error } = await supabase
-				.from('schedule_requests')
-				.update(updatePayload)
-				.eq('id', request.id)
-				.eq('teacher_id', request.teacher_id);
-
-			console.log(
-				'UPDATE SCHEDULE REQUEST ERROR:',
-				JSON.stringify(error, null, 2),
-			);
-
-			if (error) {
-				Alert.alert(
-					status === 'approved' ? '승인 실패' : '거절 실패',
-					error.message,
-				);
-				return;
-			}
-
-			await sendResultPushToStudent({
-				request,
-				status,
+			await api(`/teacher/schedule-requests/${request.id}`, {
+				body: { approve: status === 'approved' },
 			});
 
-			setScheduleRequests((current) =>
-				current.filter((item) => item.id !== request.id),
+			setHome(
+				(current) =>
+					current && {
+						...current,
+						requests: current.requests.filter((item) => item.id !== request.id),
+					},
 			);
-
-			setCounts((current) => ({
-				...current,
-				pendingRequests: Math.max(0, current.pendingRequests - 1),
-			}));
 
 			Alert.alert(
 				status === 'approved' ? '일정 승인 완료' : '일정 거절 완료',
 				status === 'approved'
-					? `${request.student?.name ?? '학생'}님의 일정을 승인했어요.`
-					: `${request.student?.name ?? '학생'}님의 일정 요청을 거절했어요.`,
+					? `${request.student_name ?? '학생'}님의 일정을 승인했어요.`
+					: `${request.student_name ?? '학생'}님의 일정 요청을 거절했어요.`,
 			);
 		} catch (error) {
-			console.log('UPDATE SCHEDULE REQUEST STATUS ERROR:', error);
-
-			Alert.alert(
-				'처리 실패',
-				error instanceof Error
-					? error.message
-					: '일정 요청을 처리하지 못했어요.',
-			);
+			Alert.alert('처리 실패', messageOf(error));
 		} finally {
 			setProcessingRequestId(null);
 		}
@@ -548,7 +188,7 @@ export default function TeacherHomePage() {
 	const confirmApprove = (request: ScheduleRequest) => {
 		Alert.alert(
 			'일정을 승인할까요?',
-			`${request.student?.name ?? '학생'} · ${
+			`${request.student_name ?? '학생'} · ${
 				request.requested_date
 			} · ${formatRequestTime(request)}`,
 			[
@@ -582,6 +222,9 @@ export default function TeacherHomePage() {
 		);
 	};
 
+	const counts = home?.counts;
+	const scheduleRequests = home?.requests ?? [];
+
 	if (loading) {
 		return (
 			<View style={styles.center}>
@@ -609,21 +252,32 @@ export default function TeacherHomePage() {
 				<Text style={styles.settingsText}>⚙️ 설정</Text>
 			</Pressable>
 
+			{/* 웹에서는 당겨서 새로고침(RefreshControl)이 동작하지 않는다. */}
+			{Platform.OS === 'web' ? (
+				<Pressable
+					style={styles.refreshButton}
+					onPress={() => void handleRefresh()}>
+					<Text style={styles.settingsText}>🔄 새로고침</Text>
+				</Pressable>
+			) : null}
+
 			<Text style={styles.emoji}>🏊‍♀️</Text>
 			<Text style={styles.title}>선생님 홈</Text>
 
 			<Text style={styles.description}>
-				{profile?.name
-					? `${profile.name} 선생님, 오늘 수업도 안전하게 진행해요!`
+				{home?.name
+					? `${home.name} 선생님, 오늘 수업도 안전하게 진행해요!`
 					: '오늘 수업도 안전하게 진행해요!'}
 			</Text>
+
+			<WebPushCard ask />
 
 			<View style={styles.summaryGrid}>
 				<Pressable
 					style={styles.summaryCard}
 					onPress={() => router.push('/teacher/students')}>
 					<Text style={styles.summaryEmoji}>👥</Text>
-					<Text style={styles.summaryNumber}>{counts.students}</Text>
+					<Text style={styles.summaryNumber}>{counts?.students ?? 0}</Text>
 					<Text style={styles.summaryLabel}>등록 학생</Text>
 				</Pressable>
 
@@ -631,13 +285,13 @@ export default function TeacherHomePage() {
 					style={styles.summaryCard}
 					onPress={() => router.push('/teacher/pools')}>
 					<Text style={styles.summaryEmoji}>🤿</Text>
-					<Text style={styles.summaryNumber}>{counts.pools}</Text>
+					<Text style={styles.summaryNumber}>{counts?.pools ?? 0}</Text>
 					<Text style={styles.summaryLabel}>활동 풀장</Text>
 				</Pressable>
 
 				<View style={styles.summaryCard}>
 					<Text style={styles.summaryEmoji}>📅</Text>
-					<Text style={styles.summaryNumber}>{counts.pendingRequests}</Text>
+					<Text style={styles.summaryNumber}>{scheduleRequests.length}</Text>
 					<Text style={styles.summaryLabel}>일정 요청</Text>
 				</View>
 			</View>
@@ -655,7 +309,28 @@ export default function TeacherHomePage() {
 					<View style={styles.menuTextBox}>
 						<Text style={styles.menuTitle}>학생 관리</Text>
 						<Text style={styles.menuDescription}>
-							학생 목록과 수행 과제를 관리해요.
+							{counts?.studentRequests
+								? `새로운 등록 요청이 ${counts.studentRequests}건 있어요.`
+								: '학생 목록과 등록 요청을 관리해요.'}
+						</Text>
+					</View>
+
+					<Text style={styles.menuArrow}>›</Text>
+				</Pressable>
+
+				<Pressable
+					style={styles.menuButton}
+					onPress={() => router.push('/teacher/task-requests')}>
+					<View style={styles.menuIcon}>
+						<Text style={styles.menuIconText}>✅</Text>
+					</View>
+
+					<View style={styles.menuTextBox}>
+						<Text style={styles.menuTitle}>과제 승인</Text>
+						<Text style={styles.menuDescription}>
+							{counts?.taskRequests
+								? `확인할 과제가 ${counts.taskRequests}개 있어요.`
+								: '학생이 완료한 과제를 확인해요.'}
 						</Text>
 					</View>
 
@@ -718,7 +393,7 @@ export default function TeacherHomePage() {
 
 									<View style={styles.requestTitleBox}>
 										<Text style={styles.studentName}>
-											{request.student?.name ?? '학생'}
+											{request.student_name ?? '학생'}
 										</Text>
 
 										<Text style={styles.requestCreatedAt}>
@@ -736,7 +411,7 @@ export default function TeacherHomePage() {
 										<Text style={styles.detailLabel}>📍 풀장</Text>
 
 										<Text style={styles.detailValue}>
-											{request.pool?.name ?? '-'}
+											{request.pool_name}
 										</Text>
 									</View>
 
@@ -833,6 +508,16 @@ const styles = StyleSheet.create({
 		position: 'absolute',
 		top: 56,
 		right: 20,
+		zIndex: 10,
+		backgroundColor: '#FFFFFF',
+		borderRadius: 14,
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+	},
+	refreshButton: {
+		position: 'absolute',
+		top: 56,
+		left: 20,
 		zIndex: 10,
 		backgroundColor: '#FFFFFF',
 		borderRadius: 14,

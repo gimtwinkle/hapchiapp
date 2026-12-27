@@ -1,9 +1,10 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { goBack } from '@/lib/navigation';
+import { api, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
 	ActivityIndicator,
-	Alert,
 	FlatList,
 	Pressable,
 	ScrollView,
@@ -14,19 +15,23 @@ import {
 
 type ScheduleRequest = {
 	id: string;
-	student_id: string;
-	teacher_id: string;
-	preferred_date: string;
-	preferred_time: string;
-	message: string | null;
-	status: string;
-	pool_id: string | null;
-	pool_name: string | null;
-	profiles: {
-		name: string | null;
-		phone: string | null;
-	} | null;
+	requested_date: string;
+	requested_session: string | null;
+	requested_start_time: string | null;
+	requested_end_time: string | null;
+	memo: string | null;
+	pool_name: string;
+	student_name: string | null;
+	student_phone: string | null;
 };
+
+function formatTime(item: ScheduleRequest): string {
+	const session = item.requested_session ?? '시간 협의';
+
+	return item.requested_start_time && item.requested_end_time
+		? `${session} ${item.requested_start_time.slice(0, 5)}~${item.requested_end_time.slice(0, 5)}`
+		: session;
+}
 
 export default function TeacherScheduleRequestsPage() {
 	const [loading, setLoading] = useState(true);
@@ -40,45 +45,21 @@ export default function TeacherScheduleRequestsPage() {
 	const loadRequests = async () => {
 		setLoading(true);
 
-		const {
-			data: { user },
-		} = await supabase.auth.getUser();
+		try {
+			const { requests: rows } = await api<{ requests: ScheduleRequest[] }>(
+				'/teacher/home',
+			);
 
-		if (!user) {
-			router.replace('/auth/login');
-			return;
+			setRequests(rows);
+		} catch (error) {
+			if (isSignedOut(error)) {
+				router.replace('/auth/login');
+				return;
+			}
+
+			Alert.alert('조회 실패', messageOf(error));
 		}
 
-		const { data, error } = await supabase
-			.from('schedule_requests')
-			.select(
-				`
-				id,
-				student_id,
-				teacher_id,
-				preferred_date,
-				preferred_time,
-				message,
-				status,
-				pool_id,
-				pool_name,
-				profiles:student_id (
-					name,
-					phone
-				)
-			`,
-			)
-			.eq('teacher_id', user.id)
-			.eq('status', 'pending')
-			.order('created_at', { ascending: false });
-
-		if (error) {
-			Alert.alert('조회 실패', error.message);
-			setLoading(false);
-			return;
-		}
-
-		setRequests((data ?? []) as unknown as ScheduleRequest[]);
 		setLoading(false);
 	};
 
@@ -87,48 +68,20 @@ export default function TeacherScheduleRequestsPage() {
 
 		setProcessingId(request.id);
 
-		const {
-			data: { user },
-		} = await supabase.auth.getUser();
-
-		if (!user) {
+		try {
+			await api(`/teacher/schedule-requests/${request.id}`, {
+				body: { approve: true },
+			});
+		} catch (error) {
+			Alert.alert('승인 실패', messageOf(error));
+			return;
+		} finally {
 			setProcessingId(null);
-			router.replace('/auth/login');
-			return;
-		}
-
-		const { error: lessonError } = await supabase.from('lessons').insert({
-			teacher_id: user.id,
-			student_id: request.student_id,
-			schedule_request_id: request.id,
-			pool_id: request.pool_id,
-			pool_name: request.pool_name,
-			lesson_date: request.preferred_date,
-			lesson_time: request.preferred_time,
-			status: 'scheduled',
-		});
-
-		if (lessonError) {
-			setProcessingId(null);
-			Alert.alert('수업 등록 실패', lessonError.message);
-			return;
-		}
-
-		const { error: updateError } = await supabase
-			.from('schedule_requests')
-			.update({ status: 'approved' })
-			.eq('id', request.id);
-
-		setProcessingId(null);
-
-		if (updateError) {
-			Alert.alert('요청 상태 변경 실패', updateError.message);
-			return;
 		}
 
 		setRequests((prev) => prev.filter((item) => item.id !== request.id));
 
-		Alert.alert('승인 완료', '수업 일정이 캘린더에 등록되었어요.');
+		Alert.alert('승인 완료', '수업 일정으로 등록했어요.');
 	};
 
 	const rejectRequest = async (requestId: string) => {
@@ -136,16 +89,15 @@ export default function TeacherScheduleRequestsPage() {
 
 		setProcessingId(requestId);
 
-		const { error } = await supabase
-			.from('schedule_requests')
-			.update({ status: 'rejected' })
-			.eq('id', requestId);
-
-		setProcessingId(null);
-
-		if (error) {
-			Alert.alert('반려 실패', error.message);
+		try {
+			await api(`/teacher/schedule-requests/${requestId}`, {
+				body: { approve: false },
+			});
+		} catch (error) {
+			Alert.alert('반려 실패', messageOf(error));
 			return;
+		} finally {
+			setProcessingId(null);
 		}
 
 		setRequests((prev) => prev.filter((item) => item.id !== requestId));
@@ -163,7 +115,7 @@ export default function TeacherScheduleRequestsPage() {
 
 	return (
 		<ScrollView style={styles.container} contentContainerStyle={styles.content}>
-			<Pressable style={styles.backButton} onPress={() => router.back()}>
+			<Pressable style={styles.backButton} onPress={() => goBack('/teacher')}>
 				<Text style={styles.backText}>← 뒤로</Text>
 			</Pressable>
 
@@ -197,16 +149,16 @@ export default function TeacherScheduleRequestsPage() {
 					return (
 						<View style={styles.requestCard}>
 							<Text style={styles.studentName}>
-								{item.profiles?.name ?? '이름 없는 학생'}
+								{item.student_name ?? '이름 없는 학생'}
 							</Text>
 
-							<Text style={styles.info}>📍 {item.pool_name ?? '-'}</Text>
-							<Text style={styles.info}>🗓 {item.preferred_date}</Text>
-							<Text style={styles.info}>⏰ {item.preferred_time}</Text>
-							<Text style={styles.info}>📞 {item.profiles?.phone ?? '-'}</Text>
+							<Text style={styles.info}>📍 {item.pool_name}</Text>
+							<Text style={styles.info}>🗓 {item.requested_date}</Text>
+							<Text style={styles.info}>⏰ {formatTime(item)}</Text>
+							<Text style={styles.info}>📞 {item.student_phone ?? '-'}</Text>
 
-							{item.message ? (
-								<Text style={styles.memo}>{item.message}</Text>
+							{item.memo ? (
+								<Text style={styles.memo}>{item.memo}</Text>
 							) : null}
 
 							<View style={styles.actionRow}>
@@ -222,7 +174,7 @@ export default function TeacherScheduleRequestsPage() {
 									onPress={() => approveRequest(item)}
 									disabled={isProcessing}>
 									<Text style={styles.approveText}>
-										{isProcessing ? '처리 중...' : '승인하고 캘린더 등록'}
+										{isProcessing ? '처리 중...' : '승인하기'}
 									</Text>
 								</Pressable>
 							</View>

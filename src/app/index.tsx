@@ -1,5 +1,15 @@
+import { InstallCard } from '@/components/install-card';
+import { getMe } from '@/lib/api';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+	ActivityIndicator,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	View,
+} from 'react-native';
 
 type Role = 'teacher' | 'student';
 
@@ -10,9 +20,47 @@ const goAuth = (role: Role, type: 'login' | 'signup') => {
 	});
 };
 
+/** 이미 로그인되어 있으면 갈 화면. 아니면 null */
+async function findHome() {
+	const { role } = await getMe();
+
+	return role === 'teacher' ? ('/teacher' as const) : ('/student' as const);
+}
+
 export default function Index() {
+	const [checking, setChecking] = useState(true);
+
+	// 홈 화면에서 앱을 열 때마다 역할 선택과 로그인을 다시 하지 않도록
+	useEffect(() => {
+		let active = true;
+
+		findHome()
+			.catch(() => null)
+			.then((home) => {
+				if (!active) return;
+
+				if (home) {
+					router.replace(home);
+				} else {
+					setChecking(false);
+				}
+			});
+
+		return () => {
+			active = false;
+		};
+	}, []);
+
+	if (checking) {
+		return (
+			<View style={styles.checking}>
+				<ActivityIndicator color="#00A8E8" />
+			</View>
+		);
+	}
+
 	return (
-		<View style={styles.container}>
+		<ScrollView style={styles.container} contentContainerStyle={styles.content}>
 			<View style={styles.bgCircleOne} />
 			<View style={styles.bgCircleTwo} />
 
@@ -55,16 +103,27 @@ export default function Index() {
 					<Text style={styles.textButtonText}>이미 계정이 있어요</Text>
 				</Pressable>
 			</View>
-		</View>
+
+			<InstallCard />
+		</ScrollView>
 	);
 }
 
 const styles = StyleSheet.create({
-	container: {
+	checking: {
 		flex: 1,
-		padding: 24,
+		alignItems: 'center',
 		justifyContent: 'center',
 		backgroundColor: '#EAF8FF',
+	},
+	container: {
+		flex: 1,
+		backgroundColor: '#EAF8FF',
+	},
+	content: {
+		flexGrow: 1,
+		padding: 24,
+		justifyContent: 'center',
 		overflow: 'hidden',
 	},
 	bgCircleOne: {

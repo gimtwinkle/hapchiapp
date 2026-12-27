@@ -1,8 +1,9 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { goBack } from '@/lib/navigation';
+import { api, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
-	Alert,
 	FlatList,
 	Pressable,
 	StyleSheet,
@@ -15,7 +16,6 @@ type Teacher = {
 	id: string;
 	name: string;
 	email: string | null;
-	phone: string | null;
 };
 
 export default function FindTeacherPage() {
@@ -31,28 +31,25 @@ export default function FindTeacherPage() {
 
 		setLoading(true);
 
-		const { data, error } = await supabase
-			.from('profiles')
-			.select('id, name, email, phone')
-			.eq('role', 'teacher')
-			.or(`name.ilike.%${keyword}%,email.ilike.%${keyword}%`);
+		try {
+			setTeachers(
+				await api<Teacher[]>(
+					`/teachers?q=${encodeURIComponent(keyword.trim())}`,
+				),
+			);
+		} catch (error) {
+			if (isSignedOut(error)) {
+				router.replace('/auth/login');
+				return;
+			}
 
-		console.log('검색어:', keyword);
-		console.log('검색 결과:', data);
-		console.log('검색 에러:', JSON.stringify(error));
-		setLoading(false);
-
-		if (error) {
-			Alert.alert('검색 실패', error.message);
-			return;
+			Alert.alert('검색 실패', messageOf(error));
+		} finally {
+			setLoading(false);
 		}
-
-		setTeachers(data ?? []);
 	};
 
 	const selectTeacher = (teacher: Teacher) => {
-		console.log('선택한 선생님:', teacher);
-
 		router.push({
 			pathname: '/student/profile',
 			params: {
@@ -64,6 +61,10 @@ export default function FindTeacherPage() {
 
 	return (
 		<View style={styles.container}>
+			<Pressable style={styles.backButton} onPress={() => goBack('/student')}>
+				<Text style={styles.backText}>← 뒤로</Text>
+			</Pressable>
+
 			<Text style={styles.emoji}>🔍</Text>
 			<Text style={styles.title}>선생님 찾기</Text>
 			<Text style={styles.desc}>등록 요청을 보낼 선생님을 검색해 주세요.</Text>
@@ -112,6 +113,18 @@ const styles = StyleSheet.create({
 		backgroundColor: '#EAF9FF',
 		padding: 24,
 		paddingTop: 64,
+	},
+	backButton: {
+		alignSelf: 'flex-start',
+		backgroundColor: '#FFFFFF',
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		borderRadius: 14,
+		marginBottom: 18,
+	},
+	backText: {
+		color: '#31515C',
+		fontWeight: '800',
 	},
 	emoji: {
 		fontSize: 42,

@@ -1,0 +1,15 @@
+# .dev.vars로 복사해서 쓴다(개발용). 진짜 파일은 절대 커밋하지 않는다.
+# 배포된 Worker에는 같은 이름을 `npx wrangler secret put 이름`으로 넣는다.
+
+# `npm run keys`가 만들어 준다.
+BETTER_AUTH_SECRET=
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+
+# 인증 메일 (resend.com). 개발에서는 비워 두면 인증 주소가 터미널에 찍힌다.
+RESEND_API_KEY=
+EMAIL_FROM=
+
+# 개발에서만. 배포된 Worker에는 넣지 않는다.
+DEV_EMAIL_LOG=1
+AUTH_HOSTS=localhost:8081,localhost:8787,127.0.0.1:8081,192.168.*.*:8081

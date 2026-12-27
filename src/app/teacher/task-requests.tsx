@@ -1,9 +1,10 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { goBack } from '@/lib/navigation';
+import { api, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
 	ActivityIndicator,
-	Alert,
 	FlatList,
 	Pressable,
 	ScrollView,
@@ -15,19 +16,10 @@ import {
 type TaskApprovalItem = {
 	id: string;
 	student_id: string;
-	status: string;
-	approval_requested_at: string | null;
-	profiles: {
-		name: string | null;
-	} | null;
-	courses: {
-		name: string | null;
-		code: string | null;
-	} | null;
-	course_tasks: {
-		title: string | null;
-		target_value: string | null;
-	} | null;
+	student_name: string | null;
+	course_name: string;
+	title: string;
+	target_value: string | null;
 };
 
 type GroupedRequest = {
@@ -62,8 +54,8 @@ export default function TeacherTaskRequestsPage() {
 
 			map.set(key, {
 				studentId: item.student_id,
-				studentName: item.profiles?.name ?? '이름 없는 학생',
-				courseName: item.courses?.name ?? '-',
+				studentName: item.student_name ?? '이름 없는 학생',
+				courseName: item.course_name,
 				items: [item],
 			});
 		});
@@ -74,50 +66,17 @@ export default function TeacherTaskRequestsPage() {
 	const loadTaskRequests = async () => {
 		setLoading(true);
 
-		const {
-			data: { user },
-		} = await supabase.auth.getUser();
+		try {
+			setRequests(await api<TaskApprovalItem[]>('/teacher/task-requests'));
+		} catch (error) {
+			if (isSignedOut(error)) {
+				router.replace('/auth/login');
+				return;
+			}
 
-		if (!user) {
-			router.replace('/auth/login');
-			return;
+			Alert.alert('조회 실패', messageOf(error));
 		}
 
-		const { data, error } = await supabase
-			.from('student_tasks')
-			.select(
-				`
-				id,
-				student_id,
-				status,
-				approval_requested_at,
-				profiles:student_id (
-					name
-				),
-				courses:course_id (
-					name,
-					code
-				),
-				course_tasks:course_task_id (
-					title,
-					target_value
-				)
-			`,
-			)
-			.eq('teacher_id', user.id)
-			.eq('status', 'pending_approval')
-			.order('approval_requested_at', { ascending: false });
-
-		console.log('TASK APPROVAL REQUESTS:', data);
-		console.log('TASK APPROVAL ERROR:', JSON.stringify(error));
-
-		if (error) {
-			Alert.alert('조회 실패', error.message);
-			setLoading(false);
-			return;
-		}
-
-		setRequests((data ?? []) as TaskApprovalItem[]);
 		setLoading(false);
 	};
 
@@ -128,20 +87,15 @@ export default function TeacherTaskRequestsPage() {
 
 		const taskIds = group.items.map((item) => item.id);
 
-		const { error } = await supabase
-			.from('student_tasks')
-			.update({
-				status: 'done',
-				checked_at: new Date().toISOString(),
-				approved_at: new Date().toISOString(),
-			})
-			.in('id', taskIds);
-
-		setProcessingStudentId(null);
-
-		if (error) {
-			Alert.alert('승인 실패', error.message);
+		try {
+			await api('/teacher/task-requests', {
+				body: { ids: taskIds, approve: true },
+			});
+		} catch (error) {
+			Alert.alert('승인 실패', messageOf(error));
 			return;
+		} finally {
+			setProcessingStudentId(null);
 		}
 
 		setRequests((prev) => prev.filter((item) => !taskIds.includes(item.id)));
@@ -159,19 +113,15 @@ export default function TeacherTaskRequestsPage() {
 
 		const taskIds = group.items.map((item) => item.id);
 
-		const { error } = await supabase
-			.from('student_tasks')
-			.update({
-				status: 'todo',
-				approval_requested_at: null,
-			})
-			.in('id', taskIds);
-
-		setProcessingStudentId(null);
-
-		if (error) {
-			Alert.alert('반려 실패', error.message);
+		try {
+			await api('/teacher/task-requests', {
+				body: { ids: taskIds, approve: false },
+			});
+		} catch (error) {
+			Alert.alert('반려 실패', messageOf(error));
 			return;
+		} finally {
+			setProcessingStudentId(null);
 		}
 
 		setRequests((prev) => prev.filter((item) => !taskIds.includes(item.id)));
@@ -193,7 +143,7 @@ export default function TeacherTaskRequestsPage() {
 
 	return (
 		<ScrollView style={styles.container} contentContainerStyle={styles.content}>
-			<Pressable style={styles.backButton} onPress={() => router.back()}>
+			<Pressable style={styles.backButton} onPress={() => goBack('/teacher')}>
 				<Text style={styles.backText}>← 뒤로</Text>
 			</Pressable>
 
@@ -243,9 +193,9 @@ export default function TeacherTaskRequestsPage() {
 									<View key={task.id} style={styles.taskRow}>
 										<Text style={styles.taskDot}>•</Text>
 										<Text style={styles.taskText}>
-											{task.course_tasks?.title ?? '과제'}
-											{task.course_tasks?.target_value
-												? ` · ${task.course_tasks.target_value}`
+											{task.title}
+											{task.target_value
+												? ` · ${task.target_value}`
 												: ''}
 										</Text>
 									</View>
