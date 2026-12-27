@@ -106,7 +106,7 @@ export type Me = {
 	is_admin: boolean;
 	/** 관리자의 승인을 기다리는 역할 변경 */
 	role_request: Role | null;
-	/** 학생이면 null */
+	/** 학생이면 null (화면을 바꿔 본 관리자는 approved) */
 	teacher_status: 'pending' | 'approved' | 'rejected' | null;
 	instructor_agency: string | null;
 	instructor_no: string | null;

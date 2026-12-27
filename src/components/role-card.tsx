@@ -1,3 +1,4 @@
+import { RoleSwitch } from '@/components/role-switch';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, getMe, messageOf, type Me } from '@/lib/api';
@@ -19,8 +20,21 @@ export function RoleCard() {
 	}, []);
 
 	// 승인 전의 강사는 auth/pending에서 신청을 취소할 수 있다.
-	if (!me || (me.role === 'teacher' && me.teacher_status !== 'approved')) {
+	if (!me || (!me.is_admin && me.role === 'teacher' && me.teacher_status !== 'approved')) {
 		return null;
+	}
+
+	if (me.is_admin) {
+		return (
+			<View style={styles.card}>
+				<Text style={styles.title}>🔄 역할 바꾸기</Text>
+				<Text style={styles.text}>
+					관리자는 승인 없이 선생님과 학생 화면을 오갈 수 있어요. 학생 화면에서
+					내 이름을 검색하면 나에게 등록을 요청해 볼 수 있어요.
+				</Text>
+				<RoleSwitch role={me.role} />
+			</View>
+		);
 	}
 
 	const student = me.role === 'student';

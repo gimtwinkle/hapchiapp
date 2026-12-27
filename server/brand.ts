@@ -20,7 +20,7 @@ const toBrand = (r: Row): Brand => ({
 
 export async function brandOf(env: Env, by: "teacher_id" | "code", value: string): Promise<Brand | null> {
   const row = await env.DB.prepare(`select code, name, icon is not null as has_icon, updated_at from brands b
-     where ${by} = ? and exists (select 1 from profiles p where p.id = b.teacher_id and p.role = 'teacher')`)
+     where ${by} = ? and exists (select 1 from profiles p where p.id = b.teacher_id and (p.role = 'teacher' or p.is_admin = 1))`)
     .bind(value)
     .first<Row>();
   return row && toBrand(row);

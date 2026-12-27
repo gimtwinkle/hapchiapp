@@ -1,5 +1,6 @@
 import { P } from '@/constants/palette';
 import { api, isSignedOut, messageOf } from '@/lib/api';
+import { dayName, lessonType, timeRange } from '@/lib/lesson';
 import { goBack } from '@/lib/navigation';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -26,25 +27,6 @@ type Lesson = {
 };
 
 type Timetable = { teacher: { name: string | null } | null; lessons: Lesson[] };
-
-const TYPES: Record<string, string> = {
-	freediving: '프리다이빙',
-	mermaid: '머메이드',
-	scuba: '스쿠버',
-};
-
-const dayName = (date: string) =>
-	new Date(`${date}T00:00:00Z`).toLocaleDateString('ko-KR', {
-		timeZone: 'UTC',
-		month: 'long',
-		day: 'numeric',
-		weekday: 'short',
-	});
-
-const timeOf = ({ start_time, end_time }: Lesson) =>
-	start_time && end_time
-		? `${start_time.slice(0, 5)}~${end_time.slice(0, 5)}`
-		: '시간 협의';
 
 /** 선생님은 자기 시간표를, 학생은 자기를 수락한 선생님의 시간표만 본다. */
 export default function TimetableScreen() {
@@ -112,14 +94,16 @@ export default function TimetableScreen() {
 									key={lesson.id}
 									style={[styles.lesson, lesson.mine && styles.mine]}>
 									<View style={styles.row}>
-										<Text style={styles.time}>{timeOf(lesson)}</Text>
+										<Text style={styles.time}>
+											{timeRange(lesson.start_time, lesson.end_time)}
+										</Text>
 										{lesson.mine ? (
 											<Text style={styles.badge}>내 수업</Text>
 										) : null}
 									</View>
 									<Text style={styles.pool}>{lesson.pool_name}</Text>
 									<Text style={styles.info}>
-										{TYPES[lesson.lesson_type] ?? lesson.lesson_type}
+										{lessonType(lesson.lesson_type)}
 										{lesson.student_name && !lesson.mine
 											? ` · ${lesson.student_name}`
 											: ''}
