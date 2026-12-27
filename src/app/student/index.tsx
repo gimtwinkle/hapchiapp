@@ -105,15 +105,23 @@ export default function StudentHomePage() {
 
     try {
       await api(`/student/tasks/${taskId}/request`, { method: "POST" });
+      // 보던 자리 그대로 두고 이 과제의 버튼만 바꾼다.
+      setHome(
+        (now) =>
+          now && {
+            ...now,
+            tasks: now.tasks.map((task) =>
+              task.id === taskId
+                ? { ...task, status: "pending_approval" }
+                : task
+            ),
+          }
+      );
     } catch (error) {
       Alert.alert("요청 실패", messageOf(error));
-      return;
     } finally {
       setRequestingTaskId(null);
     }
-
-    Alert.alert("요청 완료", "선생님께 과제 완료 승인 요청을 보냈어요.");
-    void loadStudentHome();
   };
 
   const cancelRequest = () =>
