@@ -1,7 +1,7 @@
 import { Alert } from '@/lib/alert';
 import { API_ROOT } from '@/lib/api';
 import { APP_NAME, useBrand } from '@/lib/brand';
-import { Platform, Pressable, Share, StyleSheet, Text } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 /**
  * 앱 주소를 카카오톡으로 보낸다. 휴대폰의 공유 창에서 카카오톡을 고르고,
@@ -46,26 +46,55 @@ export function InviteButton() {
 	return (
 		<Pressable
 			role="button"
+			aria-label="카카오톡으로 초대하기"
 			style={styles.button}
 			onPress={() => void invite()}>
-			<Text style={styles.text}>💬 카카오톡으로 초대하기</Text>
+			<View style={styles.icon}>
+				<View style={[styles.line, styles.up]} />
+				<View style={[styles.line, styles.down]} />
+				<View style={[styles.dot, { left: 1, top: 7.5 }]} />
+				<View style={[styles.dot, { left: 14, top: 0.5 }]} />
+				<View style={[styles.dot, { left: 14, top: 14.5 }]} />
+			</View>
 		</Pressable>
 	);
 }
 
-// 카카오의 노란색 (components/kakao-button.tsx와 같다)
+// 바다 사진 위의 설정 버튼과 같은 모양. 아이콘은 점 세 개를 이은 공유 표시다.
 const styles = StyleSheet.create({
 	button: {
-		height: 48,
-		marginBottom: 12,
-		borderRadius: 12,
+		width: 44,
 		alignItems: 'center',
 		justifyContent: 'center',
-		backgroundColor: '#FEE500',
+		borderRadius: 12,
+		borderWidth: 1,
+		borderColor: 'rgba(255,255,255,0.35)',
+		backgroundColor: 'rgba(255,255,255,0.16)',
 	},
-	text: {
-		fontSize: 15,
-		fontWeight: '700',
-		color: '#191919',
+	icon: {
+		width: 20,
+		height: 20,
+	},
+	dot: {
+		position: 'absolute',
+		width: 5,
+		height: 5,
+		borderRadius: 2.5,
+		backgroundColor: '#FFFFFF',
+	},
+	line: {
+		position: 'absolute',
+		left: 2.6,
+		width: 14.8,
+		height: 1.8,
+		backgroundColor: '#FFFFFF',
+	},
+	up: {
+		top: 5.6,
+		transform: [{ rotate: '-28.3deg' }],
+	},
+	down: {
+		top: 12.6,
+		transform: [{ rotate: '28.3deg' }],
 	},
 });

@@ -1,6 +1,7 @@
 import { router, type Href } from 'expo-router';
 import { useSyncExternalStore } from 'react';
 import type { Role } from '@/lib/api';
+import { recommendPush } from '@/lib/pushPrompt';
 
 /**
  * 가입 화면 시험: 관리자가 로그인한 채로 가입 과정을 처음부터 눌러 본다.
@@ -46,6 +47,9 @@ export const stopTrial = () => {
 
 /** 가입을 마친 사람이 볼 화면으로 넘어간다. 강사는 승인을 기다리는 화면이다. */
 export function finishTrialSignup(role: Role, applicant?: Applicant) {
+	// 가입한 사람에게 뜨는 창도 보여준다. 시험이라 실제로 켜지는 않는다.
+	recommendPush(role, () => {});
+
 	if (role === 'student') {
 		router.replace('/student');
 		return;

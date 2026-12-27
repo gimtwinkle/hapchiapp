@@ -1,4 +1,5 @@
 import { AdminCard } from '@/components/admin-card';
+import { PushPrompt } from '@/components/push-prompt';
 import { InviteButton } from '@/components/invite-button';
 import { RoleSwitch } from '@/components/role-switch';
 import { OceanHeader } from '@/components/ocean';
@@ -277,6 +278,7 @@ export default function TeacherHomePage() {
 			<OceanHeader
 				title="선생님 홈"
 				text={`${home.name} 선생님, 오늘 수업도 안전하게 진행해요!`}>
+				<InviteButton />
 				<Pressable
 					role="button"
 					style={styles.settingsButton}
@@ -287,7 +289,7 @@ export default function TeacherHomePage() {
 
 			{both ? <RoleSwitch role="teacher" /> : null}
 
-			<InviteButton />
+			<PushPrompt role="teacher" />
 			<WebPushCard ask />
 
 			<View style={styles.heading}>
