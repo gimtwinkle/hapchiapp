@@ -6,6 +6,7 @@ import {
 	proposalText,
 	requestWhen,
 	stageLabel,
+	teacherStep,
 	type RequestRow as Row,
 } from '@/lib/request';
 import type { Role } from '@/lib/api';
@@ -17,6 +18,12 @@ export function RequestRow({ request, as }: { request: Row; as: Role }) {
 	const late = overdue(request);
 	const closed = request.status === 'rejected';
 	const teacher = as === 'teacher';
+
+	/** 선생님이 지금 해야 할 일이 있다 */
+	const todo =
+		teacher &&
+		request.status === 'approved' &&
+		(request.stage === 'paid' || (request.stage === 'payment' && !!request.sent_at));
 
 	const note =
 		request.status === 'pending' && request.proposed_date
@@ -45,10 +52,13 @@ export function RequestRow({ request, as }: { request: Row; as: Role }) {
 					<Text
 						style={[
 							styles.badge,
+							todo && styles.todo,
 							late && styles.late,
 							closed && styles.closed,
 						]}>
-						{stageLabel(request)}
+						{teacher && request.status === 'approved'
+							? teacherStep(request)
+							: stageLabel(request)}
 					</Text>
 					{request.memos ? (
 						<Text style={styles.text}>💬 {request.memos}</Text>
@@ -96,6 +106,7 @@ const styles = StyleSheet.create({
 		fontWeight: '700',
 		color: P.teal,
 	},
+	todo: { backgroundColor: P.teal, color: '#FFFFFF' },
 	late: { backgroundColor: '#FFE7E7', color: '#D94343' },
 	lateText: { color: '#D94343' },
 	closed: { backgroundColor: P.mist, color: P.muted },

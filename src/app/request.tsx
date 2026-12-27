@@ -18,6 +18,7 @@ import {
 	proposalText,
 	requestWhen,
 	stageLabel,
+	teacherStep,
 	STAGES,
 	won,
 	type RequestRow,
@@ -63,8 +64,11 @@ type Detail = RequestRow & {
 /** 선생님이 다음 단계로 넘기는 버튼 */
 const NEXT = {
 	payment: { to: 'paid', text: '입금 확인', ask: '입금을 확인했나요?' },
-	paid: { to: 'booked', text: '풀장 예약 완료', ask: '풀장 예약을 마쳤나요?' },
-	booked: { to: 'confirmed', text: '수업 확정', ask: '수업을 확정할까요?' },
+	paid: {
+		to: 'confirmed',
+		text: '풀장 예약 완료',
+		ask: '풀장 예약을 마쳤나요? 수업이 바로 확정돼요.',
+	},
 } as const;
 
 /** 일정 신청 하나: 단계, 날짜 제안, 입금 안내, 메모. 학생과 그 선생님이 함께 쓴다. */
@@ -428,7 +432,7 @@ export default function RequestScreen() {
 
 			{teacher && status === 'approved' ? (
 				<View style={styles.card}>
-					<Text style={styles.cardTitle}>진행하기</Text>
+					<Text style={styles.cardTitle}>지금: {teacherStep(request)}</Text>
 					{stage === 'payment' ? (
 						<>
 							{request.sent_at ? (
@@ -462,9 +466,14 @@ export default function RequestScreen() {
 								</Pressable>
 							) : null}
 						</>
-					) : stage === 'confirmed' ? (
-						<Text style={styles.good}>확정된 수업이에요.</Text>
-					) : null}
+					) : stage === 'paid' ? (
+						<Text style={styles.text}>
+							입금을 확인했어요. {request.pool_name}을(를) 예약한 뒤 아래 버튼을
+							눌러 주세요.
+						</Text>
+					) : (
+						<Text style={styles.good}>풀장 예약까지 마친 수업이에요.</Text>
+					)}
 
 					{next
 						? button(

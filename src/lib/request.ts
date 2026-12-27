@@ -5,7 +5,7 @@ export type RequestRow = {
 	id: string;
 	status: 'pending' | 'approved' | 'rejected';
 	/** 승인한 뒤의 단계 */
-	stage: 'answer' | 'payment' | 'paid' | 'booked' | 'confirmed';
+	stage: 'answer' | 'payment' | 'paid' | 'confirmed';
 	requested_date: string;
 	requested_start_time: string | null;
 	requested_end_time: string | null;
@@ -30,8 +30,7 @@ export type RequestRow = {
 export const STAGES = [
 	{ stage: 'answer', label: '답변 대기' },
 	{ stage: 'payment', label: '입금 대기' },
-	{ stage: 'paid', label: '입금 확인' },
-	{ stage: 'booked', label: '풀장 예약' },
+	{ stage: 'paid', label: '풀장 예약' },
 	{ stage: 'confirmed', label: '확정' },
 ] as const;
 
@@ -57,6 +56,29 @@ export function stageLabel(r: RequestRow) {
 	if (r.status === 'pending') return r.proposed_date ? '날짜 제안' : '답변 대기';
 	return STAGES.find(({ stage }) => stage === r.stage)?.label ?? '';
 }
+
+/** 선생님이 지금 할 일. 먼저 할 일부터 적는다. */
+export const TEACHER_STEPS = [
+	'입금 확인할 차례',
+	'풀장 예약할 차례',
+	'입금 기다리는 중',
+	'확정 완료',
+] as const;
+
+export const teacherStep = ({
+	stage,
+	sent_at,
+}: {
+	stage: RequestRow['stage'];
+	sent_at: string | null;
+}): (typeof TEACHER_STEPS)[number] =>
+	stage === 'confirmed'
+		? '확정 완료'
+		: stage === 'paid'
+			? '풀장 예약할 차례'
+			: sent_at
+				? '입금 확인할 차례'
+				: '입금 기다리는 중';
 
 export const won = (amount: number) => `${amount.toLocaleString('ko-KR')}원`;
 

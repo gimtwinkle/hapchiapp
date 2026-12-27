@@ -903,12 +903,13 @@ app.get("/api/teacher/home", teacher, async (c) => {
        where s.teacher_id = ?1 and s.student_id in (select student_id from schedule_requests where teacher_id = ?1 and status = 'pending')
        order by k.sort_order, k.name, t.sort_order`,
     ),
-    // 승인했지만 아직 확정하지 않은 신청
+    // 진행 중인 신청과 앞으로 있을 확정된 수업
     all(
-      `select ${REQUEST_ROW}, s.name as other_name,
+      `select ${REQUEST_ROW}, r.fee, r.pool_id, s.name as other_name,
          (select count(*) from student_tasks where student_id = r.student_id and teacher_id = r.teacher_id and status <> 'done') as left_tasks from schedule_requests r join pools p on p.id = r.pool_id
          join profiles s on s.id = r.student_id left join teacher_events e on e.id = r.event_id
-       where r.teacher_id = ? and r.status = 'approved' and r.stage <> 'confirmed' order by r.requested_date, r.created_at limit 200`,
+       where r.teacher_id = ? and r.status = 'approved' and (r.stage <> 'confirmed' or r.requested_date >= date('now', '+9 hours'))
+       order by r.requested_date, r.created_at limit 200`,
     ),
     all(
       `select u.id, u.fee, u.sent_at, k.name as course_name, s.name as student_name
@@ -983,12 +984,11 @@ app.post("/api/teacher/schedule-requests/:id", teacher, async (c) => {
   return c.json({ ok: true });
 });
 
-const STAGES = ["payment", "paid", "booked", "confirmed"] as const;
+const STAGES = ["payment", "paid", "confirmed"] as const;
 /** 단계를 넘길 때 학생에게 보내는 말 */
 const STAGE_MESSAGE = {
-  paid: ["입금을 확인했어요 💰", "이제 선생님이 풀장을 예약해요."],
-  booked: ["풀장을 예약했어요 🏊", "선생님이 확정하면 다시 알려드려요."],
-  confirmed: ["수업이 확정됐어요 🎉", "수업 날 만나요!"],
+  paid: ["입금을 확인했어요 💰", "선생님이 풀장을 예약하면 수업이 확정돼요."],
+  confirmed: ["수업이 확정됐어요 🎉", "풀장 예약을 마쳤어요. 수업 날 만나요!"],
 } as const;
 
 type Mine = { requested_date: string; student_id: string; teacher_id: string };
@@ -999,19 +999,39 @@ const tellStudent = (c: C, r: Mine, title: string, text: string) =>
   );
 const gone = () => new HttpError(409, "이미 바뀐 신청이에요. 화면을 새로 열어 주세요.");
 
-/** 입금 확인 → 풀장 예약 → 확정으로 한 단계씩만 넘긴다. */
-app.post("/api/teacher/schedule-requests/:id/stage", teacher, async (c) => {
-  const { to } = await body(c);
-  if (to !== "paid" && to !== "booked" && to !== "confirmed") throw new HttpError(400, "잘못된 요청이에요.");
-  const r = await c.env.DB.prepare(
-    "update schedule_requests set stage = ? where id = ? and teacher_id = ? and status = 'approved' and stage = ? returning *",
+/** 입금 확인(paid) → 풀장 예약 완료(confirmed)로 한 단계씩만 넘기고 학생들에게 알린다. 넘어간 수를 돌려준다. */
+async function advance(c: C, ids: string[], to: unknown) {
+  if (to !== "paid" && to !== "confirmed") throw new HttpError(400, "잘못된 요청이에요.");
+  const { results } = await c.env.DB.prepare(
+    `update schedule_requests set stage = ? where teacher_id = ? and status = 'approved' and stage = ?
+       and id in (select value from json_each(?)) returning *`,
   )
-    .bind(to, c.req.param("id"), c.get("userId"), STAGES[STAGES.indexOf(to) - 1])
-    .first<Mine>();
-  if (!r) throw gone();
+    .bind(to, c.get("userId"), STAGES[STAGES.indexOf(to) - 1], JSON.stringify(ids))
+    .all<Mine & { id: string }>();
+  if (!results.length) throw gone();
   const [title, message] = STAGE_MESSAGE[to];
-  tellStudent(c, r, title, message);
+  c.executionCtx.waitUntil(
+    Promise.allSettled(
+      results.map((r) =>
+        notify(c.env, r.student_id, { title, body: `${r.requested_date} 수업 · ${message}`, url: requestUrl(r.id, "student") }),
+      ),
+    ),
+  );
+  return results.length;
+}
+
+app.post("/api/teacher/schedule-requests/:id/stage", teacher, async (c) => {
+  await advance(c, [c.req.param("id") ?? ""], (await body(c)).to);
   return c.json({ ok: true });
+});
+
+/** 선생님 홈에서 고른 여러 신청을 한 번에 넘긴다. 그 사이 바뀐 신청은 빼고 처리한다. */
+app.post("/api/teacher/request-stages", teacher, async (c) => {
+  const { ids, to } = await body(c);
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((i) => typeof i !== "string")) {
+    throw new HttpError(400, "처리할 신청을 골라 주세요.");
+  }
+  return c.json({ done: await advance(c, ids, to) });
 });
 
 /** 이 학생의 입장료만 고친다. 학생이 입금했다고 알린 뒤에는 바꾸지 않는다. */
@@ -1507,7 +1527,7 @@ app.get("/api/timetable", signedIn, async (c) => {
   ]);
   const { results } = await c.env.DB.prepare(
     `select l.id, l.event_id, case when ?4 = 0 or l.student_id = ?2 then l.schedule_request_id end as request_id,
-       case when ?4 = 0 or l.student_id = ?2 then r.stage end as stage, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
+       case when ?4 = 0 or l.student_id = ?2 then r.stage end as stage, case when ?4 = 0 or l.student_id = ?2 then r.sent_at end as sent_at, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
        case when ?1 = ?2 or l.student_id = ?2 then s.name end as student_name,
        case when ?4 = 0 then l.student_id end as student_id, case when ?4 = 0 then s.phone end as student_phone,
        case when l.teacher_id <> ?1 then t.name end as other_teacher
