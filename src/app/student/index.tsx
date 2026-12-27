@@ -184,7 +184,7 @@ export default function StudentHomePage() {
             : "오늘도 안전하게 다이빙해요!"
         }
       >
-        <InviteButton />
+        <InviteButton admin={!!profile?.is_admin} />
         <Pressable
           role="button"
           style={styles.settingsButton}
