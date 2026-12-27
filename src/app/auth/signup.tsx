@@ -4,6 +4,7 @@ import { Alert } from '@/lib/alert';
 import { useProviders } from '@/hooks/use-providers';
 import { useRoleParam } from '@/hooks/use-role-param';
 import { api, messageOf } from '@/lib/api';
+import { clearTeacherInvite, savedTeacherInvite } from '@/lib/teacherInvite';
 import { getTrial } from '@/lib/trial';
 import * as ImagePicker from 'expo-image-picker';
 import { Redirect, router } from 'expo-router';
@@ -97,10 +98,15 @@ export default function SignupScreen() {
 						password,
 						role: validRole,
 						...(isTeacher
-							? { instructorAgency, instructorNo: instructorNo.trim() }
+							? {
+									instructorAgency,
+									instructorNo: instructorNo.trim(),
+									invite: savedTeacherInvite(),
+								}
 							: null),
 					},
 				});
+				clearTeacherInvite();
 			}
 		} catch (error) {
 			setIsLoading(false);

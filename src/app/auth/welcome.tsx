@@ -12,6 +12,7 @@ import {
 	signOut,
 	type Role,
 } from '@/lib/api';
+import { clearTeacherInvite, savedTeacherInvite } from '@/lib/teacherInvite';
 import { finishTrialSignup, getTrial } from '@/lib/trial';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -42,6 +43,7 @@ export default function WelcomeScreen() {
 	const [agency, setAgency] = useState('AIDA');
 	const [instructorNo, setInstructorNo] = useState('');
 	const [saving, setSaving] = useState(false);
+	const [invited, setInvited] = useState(false);
 
 	useEffect(() => {
 		if (getTrial()) {
@@ -53,6 +55,7 @@ export default function WelcomeScreen() {
 			.then((me) => router.replace(homeOf(me)))
 			.catch((error) => {
 				if (hasNoProfile(error)) {
+					setInvited(!!savedTeacherInvite());
 					setReady(true);
 					return;
 				}
@@ -89,10 +92,15 @@ export default function WelcomeScreen() {
 					role,
 					name,
 					...(role === 'teacher'
-						? { instructorAgency: agency, instructorNo }
+						? {
+								instructorAgency: agency,
+								instructorNo,
+								invite: savedTeacherInvite(),
+							}
 						: null),
 				},
 			});
+			clearTeacherInvite();
 			router.replace(homeOf(await getMe()));
 		} catch (error) {
 			Alert.alert('저장 실패', messageOf(error));
@@ -117,6 +125,12 @@ export default function WelcomeScreen() {
 	return (
 		<OceanShell title="반가워요!" subtitle="시작하기 전에 알려 주세요. 역할을 나중에 바꾸려면 관리자 승인이 필요해요.">
 			<View style={styles.card}>
+				{invited && role === 'teacher' ? (
+					<Text style={styles.invited}>
+						🎉 초대받은 강사예요. 승인을 기다리지 않고 바로 시작할 수 있어요.
+					</Text>
+				) : null}
+
 				<Text style={styles.label}>역할</Text>
 				<View style={styles.row}>
 					{ROLES.map(({ value, label }) => (
@@ -219,6 +233,17 @@ const styles = StyleSheet.create({
 		padding: 24,
 		borderWidth: 1,
 		borderColor: P.line,
+	},
+	invited: {
+		padding: 14,
+		marginBottom: 18,
+		borderRadius: 12,
+		overflow: 'hidden',
+		backgroundColor: P.tint,
+		fontSize: 14,
+		lineHeight: 21,
+		fontWeight: '600',
+		color: P.ink,
 	},
 	label: {
 		marginBottom: 8,

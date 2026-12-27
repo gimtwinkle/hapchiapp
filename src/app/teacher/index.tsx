@@ -278,7 +278,7 @@ export default function TeacherHomePage() {
 			<OceanHeader
 				title="선생님 홈"
 				text={`${home.name} 선생님, 오늘 수업도 안전하게 진행해요!`}>
-				<InviteButton />
+				<InviteButton admin={both} />
 				<Pressable
 					role="button"
 					style={styles.settingsButton}

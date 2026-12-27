@@ -3,6 +3,7 @@ import { OceanShell } from '@/components/ocean';
 import { InstallCard } from '@/components/install-card';
 import { APP_NAME } from '@/lib/brand';
 import { getMe, hasNoProfile, homeOf } from '@/lib/api';
+import { openTeacherInvite } from '@/lib/teacherInvite';
 import { getTrial } from '@/lib/trial';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -44,15 +45,25 @@ export default function Index() {
 
 		let active = true;
 
-		void findHome().then((home) => {
+		const start = async () => {
+			const home = await findHome();
+			// 이미 가입한 사람이 초대 링크를 눌렀으면 초대를 쓰지 않고 자기 홈으로 간다.
+			const invited =
+				(!home || home === '/auth/welcome') && (await openTeacherInvite());
 			if (!active) return;
 
-			if (home) {
+			if (home === '/auth/welcome' && invited) {
+				router.replace({ pathname: home, params: { role: 'teacher' } });
+			} else if (home) {
 				router.replace(home);
+			} else if (invited) {
+				router.replace({ pathname: '/auth/signup', params: { role: 'teacher' } });
 			} else {
 				setChecking(false);
 			}
-		});
+		};
+
+		void start();
 
 		return () => {
 			active = false;

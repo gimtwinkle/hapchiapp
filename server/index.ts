@@ -112,6 +112,36 @@ const saveProfile = (c: C, userId: string, p: ReturnType<typeof newProfile>) =>
     .bind(p.role, p.name, p.agency, p.instructorNo, p.role === "teacher" ? "pending" : null, userId)
     .run();
 
+/**
+ * 관리자가 보낸 강사 초대를 쓴다. 방금 강사로 가입해 승인을 기다리는 사람만 쓸 수 있고, 초대 하나에 한 명뿐이다.
+ * 한 묶음(트랜잭션)이라 두 사람이 동시에 가입해도 먼저 온 한 명만 승인된다. 썼으면 true.
+ */
+async function redeemInvite(c: C, userId: string, token: string): Promise<boolean> {
+  if (!token) return false;
+  const db = c.env.DB;
+  const [, approved] = await db.batch([
+    db
+      .prepare(
+        `update teacher_invites set used_by = ?1, used_at = ?2
+         where token = ?3 and used_at is null
+           and exists (select 1 from profiles a where a.id = created_by and a.is_admin = 1)
+           and exists (select 1 from profiles p where p.id = ?1 and p.role = 'teacher' and p.instructor_verification_status = 'pending')`,
+      )
+      .bind(userId, now(), token),
+    db
+      .prepare(
+        `update profiles set instructor_verification_status = 'approved', instructor_verified = 1
+         where id = ?1 and role = 'teacher' and instructor_verification_status = 'pending'
+           and exists (select 1 from teacher_invites where token = ?2 and used_by = ?1)`,
+      )
+      .bind(userId, token),
+  ]);
+  return approved.meta.changes > 0;
+}
+
+const notifyInvited = (c: C, p: { name: string }) =>
+  notifyAdmins(c.env, "초대한 강사가 가입했어요 🎉", `${p.name}님이 초대 링크로 가입했어요. 그 링크는 이제 쓸 수 없어요.`);
+
 app.post("/api/signup", async (c) => {
   if (!canEmail(c.env)) throw new HttpError(503, "인증 메일 발송이 아직 설정되지 않아 가입할 수 없어요.");
 
@@ -145,7 +175,8 @@ app.post("/api/signup", async (c) => {
   // 이미 가입된 이메일이면 Better Auth는 가짜 사용자를 돌려준다(가입 여부를 알려주지 않으려고).
   // 그때는 user 표에 그 id가 없으므로 아무것도 저장되지 않는다.
   const { user } = await res.json<{ user: { id: string } }>();
-  await saveProfile(c, user.id, profile);
+  const { meta } = await saveProfile(c, user.id, profile);
+  if (meta.changes && (await redeemInvite(c, user.id, text(b, "invite", 64)))) c.executionCtx.waitUntil(notifyInvited(c, profile));
   return c.json({ ok: true });
 });
 
@@ -185,9 +216,14 @@ const admin = async (c: C, next: () => Promise<void>) => {
 
 /** 카카오로 처음 로그인한 사람이 역할과 이름을 정한다. */
 app.post("/api/profile", signedIn, async (c) => {
-  const p = newProfile(await body(c));
+  const b = await body(c);
+  const p = newProfile(b);
+  const invite = text(b, "invite", 64);
   const { meta } = await saveProfile(c, c.get("userId"), p);
-  if (meta.changes && p.role === "teacher") c.executionCtx.waitUntil(notifyNewTeacher(c.env, p));
+  if (meta.changes && p.role === "teacher") {
+    const invited = await redeemInvite(c, c.get("userId"), invite);
+    c.executionCtx.waitUntil(invited ? notifyInvited(c, p) : notifyNewTeacher(c.env, p));
+  }
   return c.json({ ok: true });
 });
 
@@ -919,6 +955,23 @@ app.post("/api/admin/role", admin, async (c) => {
     .bind(role, c.get("userId"))
     .run();
   return c.json({ ok: true });
+});
+
+/** 강사 초대 링크를 만든다. 한 명만 쓸 수 있다. */
+app.post("/api/admin/teacher-invites", admin, async (c) => {
+  const token = id().replaceAll("-", "");
+  await c.env.DB.prepare("insert into teacher_invites (token, created_by) values (?, ?)").bind(token, c.get("userId")).run();
+  return c.json({ token });
+});
+
+/** 초대받은 사람은 아직 로그인하지 않았다. 쓸 수 있는지만 알려준다. */
+app.get("/api/teacher-invites/:token", async (c) => {
+  const found = await c.env.DB.prepare(
+    `select 1 from teacher_invites i join profiles a on a.id = i.created_by and a.is_admin = 1 where i.token = ? and i.used_at is null`,
+  )
+    .bind(c.req.param("token"))
+    .first();
+  return c.json({ valid: !!found });
 });
 
 // ---------- 알림 ----------
