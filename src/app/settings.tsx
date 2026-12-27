@@ -1,17 +1,21 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { InstallCard } from '@/components/install-card';
+import { WebPushCard } from '@/components/web-push-card';
+import { goBack } from '@/lib/navigation';
+import { messageOf, signOut } from '@/lib/api';
+import { removePushToken } from '@/lib/pushNotifications';
+import { turnOffWebPush } from '@/lib/webPush';
 import { router } from 'expo-router';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 export default function SettingsPage() {
 	const logout = async () => {
-		console.log('로그아웃 클릭');
-
-		const { error } = await supabase.auth.signOut();
-
-		console.log('LOGOUT ERROR:', error);
-
-		if (error) {
-			Alert.alert('오류', error.message);
+		try {
+			// 로그아웃한 기기로 알림이 가지 않도록 먼저 끈다.
+			await Promise.all([removePushToken(), turnOffWebPush()]);
+			await signOut();
+		} catch (error) {
+			Alert.alert('오류', messageOf(error));
 			return;
 		}
 
@@ -19,11 +23,21 @@ export default function SettingsPage() {
 	};
 	return (
 		<View style={styles.container}>
+			<Pressable style={styles.backButton} onPress={() => goBack('/')}>
+				<Text style={styles.backText}>← 뒤로</Text>
+			</Pressable>
+
 			<Text style={styles.title}>설정</Text>
 
-			<Pressable style={styles.menuItem}>
-				<Text style={styles.menuText}>🔔 푸시 알림 설정</Text>
-			</Pressable>
+			<InstallCard />
+
+			{Platform.OS === 'web' ? (
+				<WebPushCard />
+			) : (
+				<Pressable style={styles.menuItem}>
+					<Text style={styles.menuText}>🔔 푸시 알림 설정</Text>
+				</Pressable>
+			)}
 
 			<Pressable style={styles.menuItem}>
 				<Text style={styles.menuText}>👤 개인정보 수정</Text>
@@ -42,6 +56,18 @@ const styles = StyleSheet.create({
 		backgroundColor: '#EAF9FF',
 		padding: 24,
 		paddingTop: 64,
+	},
+	backButton: {
+		alignSelf: 'flex-start',
+		backgroundColor: '#FFFFFF',
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		borderRadius: 14,
+		marginBottom: 18,
+	},
+	backText: {
+		color: '#31515C',
+		fontWeight: '800',
 	},
 	title: {
 		fontSize: 30,

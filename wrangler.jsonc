@@ -1,0 +1,24 @@
+// Cloudflare 배포 설정: Worker 하나가 웹앱(dist)과 서버(/api)를 함께 내보낸다. 순서는 CLOUDFLARE.md에 있다.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hapchiapp",
+  "main": "server/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    // 첫 배포 때 만들어지고 database_id가 여기에 채워진다.
+    { "binding": "DB", "database_name": "hapchiapp", "migrations_dir": "migrations" }
+  ],
+  "vars": {
+    // 로그인할 수 있는 주소. 내 도메인을 연결하면 여기에 추가한다.
+    "AUTH_HOSTS": "*.workers.dev,localhost:8787",
+    "APP_URL": "https://hapchiapp.whatev.workers.dev"
+  },
+  "observability": { "enabled": true }
+}

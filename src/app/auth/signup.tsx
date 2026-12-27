@@ -1,10 +1,11 @@
-import { supabase } from '@/lib/supabase';
+import { Alert } from '@/lib/alert';
+import { useRoleParam } from '@/hooks/use-role-param';
+import { api, messageOf } from '@/lib/api';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import {
 	ActivityIndicator,
-	Alert,
 	Image,
 	Pressable,
 	ScrollView,
@@ -14,13 +15,10 @@ import {
 	View,
 } from 'react-native';
 
-type Role = 'teacher' | 'student';
-
 const agencies = ['AIDA', 'PSA', 'SSI', '기타'];
 
 export default function SignupScreen() {
-	const { role } = useLocalSearchParams<{ role?: Role }>();
-	const validRole: Role = role === 'teacher' ? 'teacher' : 'student';
+	const validRole = useRoleParam();
 	const isTeacher = validRole === 'teacher';
 
 	const [name, setName] = useState('');
@@ -63,6 +61,11 @@ export default function SignupScreen() {
 			return;
 		}
 
+		if (password.length < 8) {
+			Alert.alert('비밀번호 확인', '비밀번호는 8자 이상으로 정해 주세요.');
+			return;
+		}
+
 		if (password !== passwordConfirm) {
 			Alert.alert('비밀번호 확인', '비밀번호가 서로 달라요.');
 			return;
@@ -81,44 +84,22 @@ export default function SignupScreen() {
 
 		setIsLoading(true);
 
-		const { data, error } = await supabase.auth.signUp({
-			email: email.trim(),
-			password,
-			options: {
-				data: {
+		try {
+			await api('/signup', {
+				body: {
 					name: name.trim(),
+					email: email.trim(),
+					password,
 					role: validRole,
+					...(isTeacher
+						? { instructorAgency, instructorNo: instructorNo.trim() }
+						: null),
 				},
-			},
-		});
-
-		if (error) {
-			setIsLoading(false);
-			Alert.alert('회원가입 실패', error.message);
-			return;
-		}
-
-		const userId = data.user?.id;
-
-		if (userId) {
-			const { error: profileError } = await supabase.from('profiles').upsert({
-				id: userId,
-				name: name.trim(),
-				email: email.trim(),
-				role: validRole,
-
-				instructor_agency: isTeacher ? instructorAgency : null,
-				instructor_no: isTeacher ? instructorNo.trim() : null,
-				instructor_certificate_url: null,
-				instructor_verified: false,
-				instructor_verification_status: isTeacher ? 'pending' : null,
 			});
-
-			if (profileError) {
-				setIsLoading(false);
-				Alert.alert('프로필 저장 실패', profileError.message);
-				return;
-			}
+		} catch (error) {
+			setIsLoading(false);
+			Alert.alert('회원가입 실패', messageOf(error));
+			return;
 		}
 
 		setIsLoading(false);

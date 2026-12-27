@@ -39,6 +39,13 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "d4b971b2-3d35-4f06-84ac-72114aa56352"
+      }
+    },
+    "owner": "gimtwinkle"
   }
 }

@@ -1,0 +1,621 @@
+import { Hono, type Context } from "hono";
+import { auth, canEmail } from "./auth";
+import type { Env } from "./env";
+import { notify } from "./notify";
+import { canPush, fromB64, isPushService } from "./push";
+
+/**
+ * 웹앱 서버: /api/* 전부. 나머지 주소는 dist의 정적 파일이 바로 나간다(wrangler.jsonc).
+ * 누가 무엇을 보고 바꿀 수 있는지는 전부 여기서 확인한다. 클라이언트가 보낸 사용자 id는 믿지 않는다.
+ */
+type Role = "teacher" | "student";
+type App = { Bindings: Env; Variables: { userId: string; name: string } };
+type C = Context<App>;
+
+const app = new Hono<App>();
+
+class HttpError extends Error {
+  constructor(
+    public status: 400 | 401 | 403 | 404 | 409 | 503,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+  console.error(err);
+  return c.json({ error: "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요." }, 500);
+});
+app.notFound((c) => c.json({ error: "없는 주소예요." }, 404));
+
+const now = () => new Date().toISOString();
+const id = () => crypto.randomUUID();
+
+// 다른 사이트에서 온 요청은 받지 않는다(쿠키가 딸려 올 수 있으므로).
+app.use("/api/*", async (c, next) => {
+  const origin = c.req.header("Origin");
+  if (origin) {
+    let host = "";
+    try {
+      host = new URL(origin).host;
+    } catch {}
+    if (host !== new URL(c.req.url).host) throw new HttpError(403, "다른 사이트에서 온 요청이에요.");
+  }
+  await next();
+  c.header("Cache-Control", "no-store");
+});
+
+// ---------- 입력 확인 ----------
+
+type Body = Record<string, unknown>;
+
+async function body(c: C): Promise<Body> {
+  const b = await c.req.json().catch(() => null);
+  if (!b || typeof b !== "object" || Array.isArray(b)) throw new HttpError(400, "잘못된 요청이에요.");
+  return b as Body;
+}
+
+/** 앞뒤 공백을 뺀 글자. 비어 있으면 "" */
+function text(b: Body, key: string, max: number): string {
+  const v = b[key];
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string" || v.trim().length > max) throw new HttpError(400, `입력이 올바르지 않아요. (${key})`);
+  return v.trim();
+}
+
+function required(b: Body, key: string, max: number): string {
+  const v = text(b, key, max);
+  if (!v) throw new HttpError(400, `입력이 빠졌어요. (${key})`);
+  return v;
+}
+
+function decision(b: Body): boolean {
+  if (typeof b.approve !== "boolean") throw new HttpError(400, "잘못된 요청이에요.");
+  return b.approve;
+}
+
+// ---------- 로그인 ----------
+
+// 가입은 아래 /api/signup으로만 한다. 쓰지 않는 Better Auth 주소는 열지 않는다.
+const AUTH_PATHS = new Set(["sign-in/email", "sign-out", "verify-email"]);
+app.on(["GET", "POST"], "/api/auth/*", (c) => {
+  const path = new URL(c.req.url).pathname.slice("/api/auth/".length);
+  if (!AUTH_PATHS.has(path)) throw new HttpError(404, "없는 주소예요.");
+  return auth(c.env).handler(c.req.raw);
+});
+
+app.post("/api/signup", async (c) => {
+  if (!canEmail(c.env)) throw new HttpError(503, "인증 메일 발송이 아직 설정되지 않아 가입할 수 없어요.");
+
+  const b = await body(c);
+  const name = required(b, "name", 40);
+  const email = required(b, "email", 254).toLowerCase();
+  const role = b.role as Role;
+  if (role !== "teacher" && role !== "student") throw new HttpError(400, "역할을 선택해 주세요.");
+  const password = b.password;
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    throw new HttpError(400, "비밀번호는 8자 이상이어야 해요.");
+  }
+  const teacher = role === "teacher";
+  const agency = teacher ? required(b, "instructorAgency", 40) : null;
+  const instructorNo = teacher ? required(b, "instructorNo", 80) : null;
+
+  // 시도 횟수 제한이 걸리도록 Better Auth의 주소를 그대로 거친다.
+  const headers = new Headers(c.req.raw.headers);
+  headers.delete("Content-Length");
+  const res = await auth(c.env).handler(
+    new Request(new URL("/api/auth/sign-up/email", c.req.url), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name, email, password, callbackURL: `/auth/login?role=${role}` }),
+    }),
+  );
+  if (!res.ok) {
+    if (res.status === 429) return c.json({ error: "잠시 후 다시 시도해 주세요." }, 429);
+    const { code } = await res.json<{ code?: string }>().catch(() => ({ code: undefined }));
+    throw new HttpError(400, code === "INVALID_EMAIL" ? "이메일 주소를 확인해 주세요." : "가입하지 못했어요.");
+  }
+
+  // 이미 가입된 이메일이면 Better Auth는 가짜 사용자를 돌려준다(가입 여부를 알려주지 않으려고).
+  // 그때는 user 표에 그 id가 없으므로 아무것도 저장되지 않는다.
+  const { user } = await res.json<{ user: { id: string } }>();
+  await c.env.DB.prepare(
+    `insert into profiles (id, role, name, instructor_agency, instructor_no, instructor_verification_status)
+     select id, ?, ?, ?, ?, ? from "user" where id = ?`,
+  )
+    .bind(role, name, agency, instructorNo, teacher ? "pending" : null, user.id)
+    .run();
+  return c.json({ ok: true });
+});
+
+const signedIn = async (c: C, next: () => Promise<void>) => {
+  const s = await auth(c.env).api.getSession({ headers: c.req.raw.headers });
+  if (!s) throw new HttpError(401, "로그인이 필요해요.");
+  c.set("userId", s.user.id);
+  await next();
+};
+
+const only = (role: Role) => async (c: C, next: () => Promise<void>) => {
+  await signedIn(c, async () => {
+    const p = await c.env.DB.prepare("select role, name from profiles where id = ?")
+      .bind(c.get("userId"))
+      .first<{ role: Role; name: string | null }>();
+    if (p?.role !== role) throw new HttpError(403, role === "teacher" ? "선생님만 볼 수 있어요." : "학생만 볼 수 있어요.");
+    c.set("name", p.name ?? (role === "teacher" ? "선생님" : "학생"));
+    await next();
+  });
+};
+const teacher = only("teacher");
+const student = only("student");
+
+app.get("/api/me", signedIn, async (c) => {
+  const me = await c.env.DB.prepare(
+    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, u.email
+     from profiles p join "user" u on u.id = p.id where p.id = ?`,
+  )
+    .bind(c.get("userId"))
+    .first();
+  if (!me) throw new HttpError(404, "사용자 역할 정보를 찾을 수 없어요.");
+  return c.json({ ...me, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
+});
+
+// ---------- 학생 ----------
+
+/** 가장 최근에 연결된 선생님 */
+const myTeacher = (c: C) =>
+  c.env.DB.prepare(
+    `select t.teacher_id as id, p.name, p.phone, u.email from teacher_students t
+     join profiles p on p.id = t.teacher_id join "user" u on u.id = t.teacher_id
+     where t.student_id = ? order by t.created_at desc limit 1`,
+  )
+    .bind(c.get("userId"))
+    .first<{ id: string; name: string | null; phone: string | null; email: string }>();
+
+app.get("/api/student/home", student, async (c) => {
+  const me = c.get("userId");
+  const [request, link, tasks] = await Promise.all([
+    c.env.DB.prepare(
+      `select r.id, p.name as teacher_name, k.name as course_name from teacher_requests r
+       join profiles p on p.id = r.teacher_id join courses k on k.id = r.course_id
+       where r.student_id = ? and r.status = 'pending' order by r.created_at desc limit 1`,
+    )
+      .bind(me)
+      .first(),
+    myTeacher(c),
+    c.env.DB.prepare(
+      `select s.id, s.status, k.name as course_name, t.title, t.description, t.target_value
+       from student_tasks s join courses k on k.id = s.course_id join course_tasks t on t.id = s.course_task_id
+       where s.student_id = ? order by k.sort_order, t.sort_order`,
+    )
+      .bind(me)
+      .all(),
+  ]);
+  return c.json({ request, teacher: link, tasks: tasks.results });
+});
+
+app.get("/api/courses", signedIn, async (c) => {
+  const { results } = await c.env.DB.prepare("select * from courses where is_active = 1 order by sort_order").all();
+  return c.json(results);
+});
+
+app.get("/api/teachers", student, async (c) => {
+  const q = (c.req.query("q") ?? "").trim().slice(0, 60);
+  if (!q) return c.json([]);
+  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const { results } = await c.env.DB.prepare(
+    `select p.id, p.name, u.email from profiles p join "user" u on u.id = p.id
+     where p.role = 'teacher' and u."emailVerified" = 1 and (p.name like ?1 escape '\\' or u.email like ?1 escape '\\')
+     order by p.name limit 30`,
+  )
+    .bind(like)
+    .all();
+  return c.json(results);
+});
+
+/** 내 정보를 저장하고 선생님께 등록을 요청한다. */
+app.post("/api/student/requests", student, async (c) => {
+  const b = await body(c);
+  const me = c.get("userId");
+  const teacherId = required(b, "teacherId", 64);
+  const courseId = required(b, "courseId", 64);
+  const name = required(b, "name", 40);
+  const profile = [
+    name,
+    required(b, "phone", 40),
+    required(b, "footSize", 20),
+    text(b, "level", 60) || null,
+    text(b, "memo", 1000) || null,
+  ];
+  const db = c.env.DB;
+  const [to, course, link] = await Promise.all([
+    db.prepare("select 1 from profiles where id = ? and role = 'teacher'").bind(teacherId).first(),
+    db.prepare("select name from courses where id = ? and is_active = 1").bind(courseId).first<{ name: string }>(),
+    // 이미 이 선생님과 이 과정을 하고 있으면 다시 요청할 필요가 없다.
+    db
+      .prepare("select 1 from student_tasks where student_id = ? and teacher_id = ? and course_id = ? limit 1")
+      .bind(me, teacherId, courseId)
+      .first(),
+  ]);
+  if (!to) throw new HttpError(404, "선생님을 찾지 못했어요.");
+  if (!course) throw new HttpError(404, "과정을 찾지 못했어요.");
+  if (link) throw new HttpError(409, "이미 이 선생님과 진행 중인 과정이에요.");
+  await db.batch([
+    db.prepare("update profiles set name = ?, phone = ?, foot_size = ?, level = ?, memo = ? where id = ?").bind(...profile, me),
+    db
+      .prepare(
+        `insert into teacher_requests (id, student_id, teacher_id, course_id, created_at) values (?, ?, ?, ?, ?)
+         on conflict (student_id, teacher_id)
+         do update set course_id = excluded.course_id, status = 'pending', created_at = excluded.created_at`,
+      )
+      .bind(id(), me, teacherId, courseId, now()),
+  ]);
+  c.executionCtx.waitUntil(
+    notify(c.env, teacherId, {
+      title: "새로운 등록 요청이 왔어요 💌",
+      body: `${name}님이 ${course.name} 과정 등록을 요청했어요.`,
+      url: "/teacher/students",
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+app.post("/api/student/tasks/:id/request", student, async (c) => {
+  const task = await c.env.DB.prepare(
+    `update student_tasks set status = 'pending_approval', approval_requested_at = ?
+     where id = ? and student_id = ? and status = 'todo'
+     returning teacher_id, (select title from course_tasks where id = course_task_id) as title`,
+  )
+    .bind(now(), c.req.param("id"), c.get("userId"))
+    .first<{ teacher_id: string; title: string }>();
+  if (!task) throw new HttpError(404, "요청할 수 있는 과제가 아니에요.");
+  c.executionCtx.waitUntil(
+    notify(c.env, task.teacher_id, {
+      title: "과제 승인 요청이 왔어요 ✅",
+      body: `${c.get("name")}님이 "${task.title}" 완료 승인을 요청했어요.`,
+      url: "/teacher/task-requests",
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+const TEACHER_POOLS = `select tp.id, tp.pool_id, tp.is_main, tp.can_freediving, tp.can_mermaid, tp.can_scuba,
+  p.area, p.city, p.name, p.max_depth from teacher_pools tp join pools p on p.id = tp.pool_id
+  where tp.teacher_id = ? order by tp.is_main desc, tp.created_at`;
+
+type TeacherPoolRow = Record<"is_main" | "can_freediving" | "can_mermaid" | "can_scuba", number>;
+const withBooleans = <T extends TeacherPoolRow>(r: T) => ({
+  ...r,
+  is_main: !!r.is_main,
+  can_freediving: !!r.can_freediving,
+  can_mermaid: !!r.can_mermaid,
+  can_scuba: !!r.can_scuba,
+});
+
+/** 일정 요청 화면에 필요한 것: 내 선생님과 그 선생님의 풀장 */
+app.get("/api/student/schedule", student, async (c) => {
+  const t = await myTeacher(c);
+  if (!t) return c.json({ teacher: null, pools: [] });
+  const { results } = await c.env.DB.prepare(TEACHER_POOLS).bind(t.id).all<TeacherPoolRow>();
+  return c.json({ teacher: { id: t.id, name: t.name }, pools: results.map(withBooleans) });
+});
+
+app.get("/api/pools/:id/sessions", signedIn, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `select id, pool_id, session_number, session_name, start_time, end_time, day_type, note
+     from pool_sessions where pool_id = ? and is_active = 1 order by session_number`,
+  )
+    .bind(c.req.param("id"))
+    .all();
+  return c.json(results);
+});
+
+const LESSON_TYPES = ["freediving", "mermaid", "scuba"];
+/** 한국 날짜로 오늘 (YYYY-MM-DD) */
+const today = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+const realDate = (d: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+const hm = (t: string | null) => (t ?? "-").slice(0, 5);
+const when = (r: { requested_session: string | null; requested_start_time: string | null; requested_end_time: string | null }) =>
+  r.requested_session && r.requested_start_time && r.requested_end_time
+    ? `${r.requested_session} ${hm(r.requested_start_time)}~${hm(r.requested_end_time)}`
+    : (r.requested_session ?? "시간 협의");
+
+app.post("/api/schedule-requests", student, async (c) => {
+  const b = await body(c);
+  const me = c.get("userId");
+  const poolId = required(b, "poolId", 64);
+  const type = required(b, "lessonType", 20);
+  const date = required(b, "date", 10);
+  const sessionId = text(b, "sessionId", 64);
+  const memo = text(b, "memo", 500) || null;
+  if (!LESSON_TYPES.includes(type)) throw new HttpError(400, "수업 종류를 선택해 주세요.");
+  if (!realDate(date) || date < today()) throw new HttpError(400, "오늘 이후의 날짜를 선택해 주세요.");
+
+  const t = await myTeacher(c);
+  if (!t) throw new HttpError(403, "등록된 선생님이 없어요.");
+  const db = c.env.DB;
+  const [pool, sessions] = await Promise.all([
+    // type은 위에서 정해진 세 값 중 하나로 확인했다.
+    db
+      .prepare(`select p.name from teacher_pools tp join pools p on p.id = tp.pool_id where tp.teacher_id = ? and tp.pool_id = ? and tp.can_${type} = 1`)
+      .bind(t.id, poolId)
+      .first<{ name: string }>(),
+    db
+      .prepare("select id, session_name, start_time, end_time from pool_sessions where pool_id = ? and is_active = 1")
+      .bind(poolId)
+      .all<{ id: string; session_name: string; start_time: string | null; end_time: string | null }>(),
+  ]);
+  if (!pool) throw new HttpError(400, "선생님이 이 풀장에서 하지 않는 수업이에요.");
+  const session = sessions.results.find((s) => s.id === sessionId);
+  if (sessions.results.length && !session) throw new HttpError(400, "희망하는 이용 부수를 선택해 주세요.");
+
+  const row = {
+    requested_session: session?.session_name ?? "시간 협의",
+    requested_start_time: session?.start_time ?? null,
+    requested_end_time: session?.end_time ?? null,
+  };
+  await db
+    .prepare(
+      `insert into schedule_requests (id, student_id, teacher_id, pool_id, lesson_type, requested_date, requested_session_id,
+       requested_session, requested_start_time, requested_end_time, memo) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(id(), me, t.id, poolId, type, date, session?.id ?? null, row.requested_session, row.requested_start_time, row.requested_end_time, memo)
+    .run();
+  const pushed = await notify(c.env, t.id, {
+    title: "새로운 일정 요청이 왔어요 📅",
+    body: `${c.get("name")}님이 ${date} ${when(row)} · ${pool.name} 일정을 요청했어요.`,
+    url: "/teacher",
+  });
+  return c.json({ ok: true, pushed });
+});
+
+// ---------- 선생님 ----------
+
+app.get("/api/teacher/home", teacher, async (c) => {
+  const me = c.get("userId");
+  const db = c.env.DB;
+  const [counts, requests] = await Promise.all([
+    db
+      .prepare(
+        `select (select count(*) from teacher_students where teacher_id = ?1) as students,
+                (select count(*) from teacher_pools where teacher_id = ?1) as pools,
+                (select count(*) from teacher_requests where teacher_id = ?1 and status = 'pending') as studentRequests,
+                (select count(*) from student_tasks where teacher_id = ?1 and status = 'pending_approval') as taskRequests`,
+      )
+      .bind(me)
+      .first(),
+    db
+      .prepare(
+        `select r.id, r.lesson_type, r.requested_date, r.requested_session, r.requested_start_time, r.requested_end_time,
+                r.memo, r.created_at, s.name as student_name, s.phone as student_phone, p.name as pool_name
+         from schedule_requests r join profiles s on s.id = r.student_id join pools p on p.id = r.pool_id
+         where r.teacher_id = ? and r.status = 'pending' order by r.requested_date, r.created_at desc`,
+      )
+      .bind(me)
+      .all(),
+  ]);
+  return c.json({ name: c.get("name"), counts, requests: requests.results });
+});
+
+app.post("/api/teacher/schedule-requests/:id", teacher, async (c) => {
+  const approve = decision(await body(c));
+  const at = now();
+  const r = await c.env.DB.prepare(
+    `update schedule_requests set status = ?, ${approve ? "approved_at" : "rejected_at"} = ?
+     where id = ? and teacher_id = ? and status = 'pending' returning *`,
+  )
+    .bind(approve ? "approved" : "rejected", at, c.req.param("id"), c.get("userId"))
+    .first<Record<string, string | null> & { id: string; student_id: string } & Parameters<typeof when>[0]>();
+  if (!r) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
+  if (approve) {
+    await c.env.DB.prepare(
+      `insert or ignore into lessons (id, schedule_request_id, teacher_id, student_id, pool_id, lesson_type, lesson_date, start_time, end_time)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id(), r.id, r.teacher_id, r.student_id, r.pool_id, r.lesson_type, r.requested_date, r.requested_start_time, r.requested_end_time)
+      .run();
+  }
+  const who = c.get("name");
+  c.executionCtx.waitUntil(
+    notify(c.env, r.student_id, {
+      title: approve ? "일정 요청이 승인됐어요 ✅" : "일정 요청을 확인해 주세요",
+      body: approve
+        ? `${who} 선생님이 ${r.requested_date} ${when(r)} 일정을 승인했어요.`
+        : `${who} 선생님이 ${r.requested_date} 일정 요청을 승인하지 못했어요.`,
+      url: "/student",
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+app.get("/api/teacher/students", teacher, async (c) => {
+  const me = c.get("userId");
+  const [students, requests] = await Promise.all([
+    c.env.DB.prepare(
+      `select t.id, p.name, p.phone, u.email, p.foot_size, p.level, p.memo from teacher_students t
+       join profiles p on p.id = t.student_id join "user" u on u.id = t.student_id
+       where t.teacher_id = ? order by t.created_at desc`,
+    )
+      .bind(me)
+      .all(),
+    c.env.DB.prepare(
+      `select r.id, p.name, p.phone, p.level, p.memo, k.name as course_name from teacher_requests r
+       join profiles p on p.id = r.student_id join courses k on k.id = r.course_id
+       where r.teacher_id = ? and r.status = 'pending' order by r.created_at`,
+    )
+      .bind(me)
+      .all(),
+  ]);
+  return c.json({ students: students.results, requests: requests.results });
+});
+
+/** 등록 요청을 수락하면 내 학생이 되고, 과정의 과제가 학생에게 생긴다. */
+app.post("/api/teacher/student-requests/:id", teacher, async (c) => {
+  const approve = decision(await body(c));
+  const me = c.get("userId");
+  const db = c.env.DB;
+  const r = await db
+    .prepare(
+      `select r.id, r.student_id, r.course_id, k.name as course_name from teacher_requests r join courses k on k.id = r.course_id
+       where r.id = ? and r.teacher_id = ? and r.status = 'pending'`,
+    )
+    .bind(c.req.param("id"), me)
+    .first<{ id: string; student_id: string; course_id: string; course_name: string }>();
+  if (!r) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
+  const done = db.prepare("update teacher_requests set status = ? where id = ?").bind(approve ? "accepted" : "rejected", r.id);
+  if (approve) {
+    await db.batch([
+      done,
+      db.prepare("insert or ignore into teacher_students (id, teacher_id, student_id, created_at) values (?, ?, ?, ?)").bind(id(), me, r.student_id, now()),
+      db
+        .prepare(
+          `insert or ignore into student_tasks (id, student_id, teacher_id, course_id, course_task_id)
+           select lower(hex(randomblob(16))), ?, ?, course_id, id from course_tasks where course_id = ?`,
+        )
+        .bind(r.student_id, me, r.course_id),
+    ]);
+  } else {
+    await done.run();
+  }
+  const who = c.get("name");
+  c.executionCtx.waitUntil(
+    notify(c.env, r.student_id, {
+      title: approve ? "등록 요청이 수락됐어요 🎉" : "등록 요청을 확인해 주세요",
+      body: approve ? `${who} 선생님과 ${r.course_name} 과정을 시작해요.` : `${who} 선생님이 등록 요청을 수락하지 못했어요.`,
+      url: "/student",
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+app.get("/api/teacher/task-requests", teacher, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `select s.id, s.student_id, p.name as student_name, k.name as course_name, t.title, t.target_value
+     from student_tasks s join profiles p on p.id = s.student_id join courses k on k.id = s.course_id
+     join course_tasks t on t.id = s.course_task_id
+     where s.teacher_id = ? and s.status = 'pending_approval' order by s.approval_requested_at desc`,
+  )
+    .bind(c.get("userId"))
+    .all();
+  return c.json(results);
+});
+
+app.post("/api/teacher/task-requests", teacher, async (c) => {
+  const b = await body(c);
+  const approve = decision(b);
+  const ids = b.ids;
+  // D1은 한 번에 값을 100개까지 받는다.
+  if (!Array.isArray(ids) || !ids.length || ids.length > 90 || ids.some((i) => typeof i !== "string")) {
+    throw new HttpError(400, "잘못된 요청이에요.");
+  }
+  const at = approve ? now() : null;
+  const { results } = await c.env.DB.prepare(
+    `update student_tasks set status = ?, checked_at = ?, approved_at = ?,
+       approval_requested_at = case when ? then approval_requested_at end
+     where teacher_id = ? and status = 'pending_approval' and id in (${ids.map(() => "?").join(",")}) returning student_id`,
+  )
+    .bind(approve ? "done" : "todo", at, at, approve ? 1 : 0, c.get("userId"), ...ids)
+    .all<{ student_id: string }>();
+  if (!results.length) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
+  const who = c.get("name");
+  for (const to of new Set(results.map((r) => r.student_id))) {
+    const n = results.filter((r) => r.student_id === to).length;
+    c.executionCtx.waitUntil(
+      notify(c.env, to, {
+        title: approve ? "과제가 승인됐어요 ✅" : "과제를 다시 확인해 주세요",
+        body: approve ? `${who} 선생님이 과제 ${n}개를 완료로 승인했어요.` : `${who} 선생님이 과제 ${n}개를 돌려보냈어요.`,
+        url: "/student",
+      }),
+    );
+  }
+  return c.json({ ok: true });
+});
+
+app.get("/api/teacher/pools", teacher, async (c) => {
+  const [pools, mine] = await Promise.all([
+    c.env.DB.prepare("select id, area, city, name, max_depth from pools order by area, city, name").all(),
+    c.env.DB.prepare(TEACHER_POOLS).bind(c.get("userId")).all<TeacherPoolRow>(),
+  ]);
+  return c.json({ pools: pools.results, mine: mine.results.map(withBooleans) });
+});
+
+app.post("/api/teacher/pools", teacher, async (c) => {
+  const poolId = required(await body(c), "poolId", 64);
+  // 첫 풀장이 대표 풀장이 된다.
+  const row = await c.env.DB.prepare(
+    `insert or ignore into teacher_pools (id, teacher_id, pool_id, is_main)
+     select ?1, ?2, id, not exists (select 1 from teacher_pools where teacher_id = ?2) from pools where id = ?3
+     returning id, pool_id, is_main, can_freediving, can_mermaid, can_scuba`,
+  )
+    .bind(id(), c.get("userId"), poolId)
+    .first<TeacherPoolRow>();
+  if (!row) throw new HttpError(409, "이미 등록했거나 없는 풀장이에요.");
+  return c.json(withBooleans(row));
+});
+
+app.delete("/api/teacher/pools/:id", teacher, async (c) => {
+  await c.env.DB.prepare("delete from teacher_pools where pool_id = ? and teacher_id = ?").bind(c.req.param("id"), c.get("userId")).run();
+  return c.json({ ok: true });
+});
+
+app.post("/api/teacher/pools/:id/main", teacher, async (c) => {
+  const me = c.get("userId");
+  const poolId = c.req.param("id");
+  const { meta } = await c.env.DB.prepare(
+    `update teacher_pools set is_main = (pool_id = ?2) where teacher_id = ?1
+     and exists (select 1 from teacher_pools where teacher_id = ?1 and pool_id = ?2)`,
+  )
+    .bind(me, poolId)
+    .run();
+  if (!meta.changes) throw new HttpError(404, "등록한 풀장이 아니에요.");
+  return c.json({ ok: true });
+});
+
+// ---------- 알림 ----------
+
+/** 이 브라우저(또는 설치한 웹앱)로 알림을 받는다. */
+app.post("/api/push", signedIn, async (c) => {
+  const b = await body(c);
+  const keys = (b.keys ?? {}) as { p256dh?: unknown; auth?: unknown };
+  const size = (s: unknown) => {
+    try {
+      return fromB64(String(s)).length;
+    } catch {
+      return 0;
+    }
+  };
+  const endpoint = required(b, "endpoint", 2000);
+  if (!isPushService(endpoint, c.env) || size(keys.p256dh) !== 65 || size(keys.auth) !== 16) {
+    throw new HttpError(400, "알림을 받을 수 없는 브라우저예요.");
+  }
+  await c.env.DB.prepare(
+    `insert into push_subs (endpoint, user_id, p256dh, auth) values (?, ?, ?, ?)
+     on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`,
+  )
+    .bind(endpoint, c.get("userId"), String(keys.p256dh), String(keys.auth))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete("/api/push", signedIn, async (c) => {
+  const endpoint = required(await body(c), "endpoint", 2000);
+  await c.env.DB.prepare("delete from push_subs where endpoint = ? and user_id = ?").bind(endpoint, c.get("userId")).run();
+  return c.json({ ok: true });
+});
+
+/** iOS·Android 앱의 Expo 푸시 토큰. 비어 있으면 지운다(로그아웃). */
+app.put("/api/push-token", signedIn, async (c) => {
+  const token = text(await body(c), "token", 200) || null;
+  if (token && !/^Expo(nent)?PushToken\[.+\]$/.test(token)) throw new HttpError(400, "잘못된 푸시 토큰이에요.");
+  const me = c.get("userId");
+  await c.env.DB.batch([
+    // 한 기기에서 다른 사람이 로그인하면 앞사람의 알림이 그 기기로 가지 않게 한다.
+    c.env.DB.prepare("update profiles set push_token = null where push_token = ? and id <> ?").bind(token, me),
+    c.env.DB.prepare("update profiles set push_token = ? where id = ?").bind(token, me),
+  ]);
+  return c.json({ ok: true });
+});
+
+export default app satisfies ExportedHandler<Env>;

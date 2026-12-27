@@ -1,6 +1,6 @@
+import { Alert } from '@/lib/alert';
 import { useMemo, useState } from 'react';
 import {
-	Alert,
 	Pressable,
 	ScrollView,
 	StyleSheet,
