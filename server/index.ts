@@ -672,17 +672,21 @@ app.get("/api/timetable", signedIn, async (c) => {
   const own = p?.role === "teacher";
   if (!p || (own && p.status !== "approved")) throw new HttpError(403, "아직 볼 수 없어요.", "NOT_APPROVED");
   const of = own ? { id: me, name: p.name } : await myTeacher(c);
-  if (!of) return c.json({ teacher: null, lessons: [] });
+  const day = today();
+  if (!of) return c.json({ teacher: null, today: day, lessons: [] });
+  // 달력에서 지난 수업도 볼 수 있게 지난달 1일부터 보낸다.
+  const [y, m] = day.split("-").map(Number);
+  const since = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
   const { results } = await c.env.DB.prepare(
     `select l.id, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
        case when ?1 = ?2 or l.student_id = ?2 then s.name end as student_name
      from lessons l join pools p on p.id = l.pool_id join profiles s on s.id = l.student_id
      where l.teacher_id = ?1 and l.status = 'scheduled' and l.lesson_date >= ?3
-     order by l.lesson_date, l.start_time is null, l.start_time, l.created_at limit 200`,
+     order by l.lesson_date, l.start_time is null, l.start_time, l.created_at limit 1000`,
   )
-    .bind(of.id, me, today())
+    .bind(of.id, me, since)
     .all<{ mine: number }>();
-  return c.json({ teacher: { name: of.name }, lessons: results.map((r) => ({ ...r, mine: !!r.mine })) });
+  return c.json({ teacher: { name: of.name }, today: day, lessons: results.map((r) => ({ ...r, mine: !!r.mine })) });
 });
 
 // ---------- 단체 이름과 아이콘 ----------
