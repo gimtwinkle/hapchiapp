@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-/** 관리자 전용: 승인 없이 선생님 화면과 학생 화면을 오간다. */
+/** 관리자 전용: 선생님 화면과 학생 화면을 오간다. role은 지금 보고 있는 화면. */
 export function RoleSwitch({ role }: { role: Role }) {
 	const [busy, setBusy] = useState(false);
 	const next: Role = role === 'teacher' ? 'student' : 'teacher';
@@ -31,10 +31,10 @@ export function RoleSwitch({ role }: { role: Role }) {
 			onPress={() => void change()}>
 			<Text style={styles.text}>
 				{busy
-					? '바꾸는 중...'
+					? '여는 중...'
 					: next === 'teacher'
-						? '선생님 화면으로 바꾸기'
-						: '학생 화면으로 바꾸기'}
+						? '👩‍🏫 선생님 화면으로 가기'
+						: '🤿 학생 화면으로 가기'}
 			</Text>
 		</Pressable>
 	);
@@ -43,7 +43,7 @@ export function RoleSwitch({ role }: { role: Role }) {
 const styles = StyleSheet.create({
 	button: {
 		height: 44,
-		marginTop: 12,
+		marginBottom: 12,
 		borderRadius: 12,
 		alignItems: 'center',
 		justifyContent: 'center',

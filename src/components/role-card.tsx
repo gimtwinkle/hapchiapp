@@ -27,12 +27,15 @@ export function RoleCard() {
 	if (me.is_admin) {
 		return (
 			<View style={styles.card}>
-				<Text style={styles.title}>🔄 역할 바꾸기</Text>
+				<Text style={styles.title}>🔄 선생님과 학생 모두 쓰기</Text>
 				<Text style={styles.text}>
-					관리자는 승인 없이 선생님과 학생 화면을 오갈 수 있어요. 학생 화면에서
-					내 이름을 검색하면 나에게 등록을 요청해 볼 수 있어요.
+					관리자는 선생님이면서 학생이에요. 학생 화면에서 내 이름을 검색해
+					요청을 보내고, 선생님 화면에서 바로 승인해 볼 수 있어요.
 				</Text>
-				<RoleSwitch role={me.role} />
+				<View style={styles.switches}>
+					<RoleSwitch role="student" />
+					<RoleSwitch role="teacher" />
+				</View>
 			</View>
 		);
 	}
@@ -144,6 +147,9 @@ export function RoleCard() {
 }
 
 const styles = StyleSheet.create({
+	switches: {
+		marginTop: 14,
+	},
 	card: {
 		padding: 18,
 		marginBottom: 12,
