@@ -35,6 +35,8 @@ type Props = {
 	today: string;
 	/** 날짜별 수업과 일정. mine은 내가 듣는 수업이라 진하게 보인다. */
 	days: Map<string, { mine: boolean }[]>;
+	/** 고를 수 없는 날 */
+	disabled?: (date: string) => boolean;
 };
 
 export function LessonCalendar({
@@ -44,6 +46,7 @@ export function LessonCalendar({
 	onSelect,
 	today,
 	days,
+	disabled,
 }: Props) {
 	const [year, monthNo] = month.split('-').map(Number);
 
@@ -83,15 +86,21 @@ export function LessonCalendar({
 						if (!date) return <View key={i} style={styles.cell} />;
 						const lessons = days.get(date) ?? [];
 						const on = date === selected;
+						const off = disabled?.(date) ?? false;
 						return (
 							<Pressable
 								key={date}
 								role="button"
 								aria-label={`${dayName(date)}${date === today ? ', 오늘' : ''}, ${
-									lessons.length ? `일정 ${lessons.length}개` : '일정 없음'
+									off
+										? '고를 수 없음'
+										: lessons.length
+											? `일정 ${lessons.length}개`
+											: '일정 없음'
 								}`}
 								aria-selected={on}
-								style={styles.cell}
+								style={[styles.cell, off && styles.off]}
+								disabled={off}
 								onPress={() => onSelect(date)}>
 								<View
 									style={[
@@ -132,6 +141,9 @@ const styles = StyleSheet.create({
 		borderWidth: 1,
 		borderColor: P.line,
 		backgroundColor: '#FFFFFF',
+	},
+	off: {
+		opacity: 0.3,
 	},
 	head: {
 		flexDirection: 'row',

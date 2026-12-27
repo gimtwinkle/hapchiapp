@@ -509,7 +509,7 @@ const myTeacher = (c: C) =>
 app.get("/api/student/home", student, async (c) => {
   const me = c.get("userId");
   const link = await myTeacher(c);
-  const [request, tasks] = await Promise.all([
+  const [request, tasks, schedules, tuitions, links] = await Promise.all([
     c.env.DB.prepare(
       `select r.id, p.name as teacher_name, k.name as course_name from teacher_requests r
        join profiles p on p.id = r.teacher_id join courses k on k.id = r.course_id
@@ -524,8 +524,31 @@ app.get("/api/student/home", student, async (c) => {
     )
       .bind(me, link?.id ?? null)
       .all(),
+    c.env.DB.prepare(
+      `select ${REQUEST_ROW}, t.name as other_name from schedule_requests r join pools p on p.id = r.pool_id
+         join profiles t on t.id = r.teacher_id left join teacher_events e on e.id = r.event_id
+       where r.student_id = ? and max(r.requested_date, coalesce(r.proposed_date, '')) >= ? order by r.requested_date, r.created_at limit 100`,
+    )
+      .bind(me, today())
+      .all(),
+    c.env.DB.prepare(
+      `select u.id, u.fee, u.sent_at, k.name as course_name, t.name as teacher_name, t.pay_url
+       from tuitions u join courses k on k.id = u.course_id join profiles t on t.id = u.teacher_id
+       where u.student_id = ? and u.fee > 0 and u.paid_at is null order by u.created_at`,
+    )
+      .bind(me)
+      .all(),
+    c.env.DB.prepare("select chat_url from profiles where id = ?")
+      .bind(link?.id ?? "")
+      .first<{ chat_url: string | null }>(),
   ]);
-  return c.json({ request, teacher: link, tasks: tasks.results });
+  return c.json({
+    request,
+    teacher: link && { ...link, chat_url: links?.chat_url ?? null },
+    tasks: tasks.results,
+    schedules: schedules.results,
+    tuitions: tuitions.results,
+  });
 });
 
 app.get("/api/courses", signedIn, async (c) => {
@@ -642,12 +665,51 @@ const withBooleans = <T extends TeacherPoolRow>(r: T) => ({
 });
 
 /** 일정 요청 화면에 필요한 것: 내 선생님과 그 선생님의 풀장 */
+/** 신청할 수 있는 수업과, 다른 날짜를 요청할 때 고를 수 없는 기간 */
 app.get("/api/student/schedule", student, async (c) => {
   const t = await myTeacher(c);
-  if (!t) return c.json({ teacher: null, pools: [] });
-  const { results } = await c.env.DB.prepare(TEACHER_POOLS).bind(t.id).all<TeacherPoolRow>();
-  return c.json({ teacher: { id: t.id, name: t.name }, pools: results.map(withBooleans) });
+  const day = today();
+  if (!t) return c.json({ teacher: null, pools: [], classes: [], blocked: [], today: day });
+  const [pools, classes, blocked] = await Promise.all([
+    c.env.DB.prepare(TEACHER_POOLS).bind(t.id).all<TeacherPoolRow>(),
+    c.env.DB.prepare(
+      `select e.id, e.title, e.start_date, e.end_date, e.start_time, e.memo, e.lesson_type, e.capacity, p.name as pool_name,
+         ${TAKEN} as taken, ${entryFee("e.start_date", "e")} as fee
+       from teacher_events e join pools p on p.id = e.pool_id
+       where e.teacher_id = ?2 and ${OPEN} and ${APPLIED} is null order by e.start_date, e.start_time is null, e.start_time limit 200`,
+    )
+      .bind(c.get("userId"), t.id, clock())
+      .all<{ start_date: string; start_time: string | null }>(),
+    c.env.DB.prepare("select start_date, end_date, is_off from teacher_events where teacher_id = ? and end_date >= ?").bind(t.id, day).all(),
+  ]);
+  return c.json({
+    teacher: { id: t.id, name: t.name },
+    pools: pools.results.map(withBooleans),
+    // 지금 신청하면 언제까지 입금해야 하는지 함께 보여준다. 막 시작한 수업은 뺀다.
+    classes: classes.results.flatMap((e) => {
+      try {
+        return { ...e, due_at: payDue(e.start_date, e.start_time).due };
+      } catch {
+        return [];
+      }
+    }),
+    blocked: blocked.results,
+    today: day,
+  });
 });
+
+/** 수업을 신청하려면 선생님이 연락하고 장비를 준비할 정보가 있어야 한다. */
+async function needInfo(c: C) {
+  const p = await c.env.DB.prepare("select name, phone, foot_size from profiles where id = ?")
+    .bind(c.get("userId"))
+    .first<{ name: string | null; phone: string | null; foot_size: string | null }>();
+  if (!p?.name || !p.phone || !p.foot_size) throw new HttpError(400, "이름, 전화번호, 발 사이즈를 먼저 입력해 주세요.", "NEED_INFO");
+}
+
+/** 목록에 보여줄 일정 신청 r 한 줄 (p: 풀장, e: 선생님이 열어 둔 수업) */
+const REQUEST_ROW = `r.id, r.status, r.stage, r.requested_date, r.requested_start_time, r.requested_end_time, r.lesson_type, r.due_at, r.sent_at,
+  r.cancelled_at, r.proposed_date, r.proposed_time, p.name as pool_name, e.title as event_title,
+  (select count(*) from request_memos where request_id = r.id) as memos`;
 
 const LESSON_TYPES = ["freediving", "mermaid", "scuba"];
 /** 한국 날짜로 오늘 (YYYY-MM-DD) */
@@ -658,7 +720,7 @@ const hm = (t: string | null) => (t ?? "-").slice(0, 5);
 const when = (r: { requested_session: string | null; requested_start_time: string | null; requested_end_time: string | null }) =>
   r.requested_session && r.requested_start_time && r.requested_end_time
     ? `${r.requested_session} ${hm(r.requested_start_time)}~${hm(r.requested_end_time)}`
-    : (r.requested_session ?? "시간 협의");
+    : (r.requested_session ?? (r.requested_start_time ? hm(r.requested_start_time) : "시간 협의"));
 
 app.post("/api/schedule-requests", student, async (c) => {
   const b = await body(c);
@@ -679,29 +741,135 @@ app.post("/api/schedule-requests", student, async (c) => {
     .bind(t.id, poolId)
     .first<{ name: string }>();
   if (!pool) throw new HttpError(400, "선생님이 이 풀장에서 하지 않는 수업이에요.");
-  // 이용 시간은 선생님과 협의한다. 희망 시간은 학생이 memo에 적는다.
+  // 이용 시간은 선생님과 협의한다. 학생은 희망 시각만 적는다.
+  const time = timeOf(b);
+  await needInfo(c);
+  const busy = await db
+    .prepare("select max(is_off) as off from teacher_events where teacher_id = ?1 and ?2 between start_date and end_date having count(*) > 0")
+    .bind(t.id, date)
+    .first<{ off: number }>();
+  if (busy) throw new HttpError(409, busy.off ? "선생님이 쉬는 날이에요. 다른 날짜를 골라 주세요." : "이날은 선생님 일정이 있어요. 올라온 수업을 신청하거나 다른 날짜를 골라 주세요.");
   await db
     .prepare(
-      `insert into schedule_requests (id, student_id, teacher_id, pool_id, lesson_type, requested_date, requested_session, memo)
-       values (?, ?, ?, ?, ?, ?, '시간 협의', ?)`,
+      `insert into schedule_requests (id, student_id, teacher_id, pool_id, lesson_type, requested_date, requested_session, requested_start_time, memo)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(id(), me, t.id, poolId, type, date, memo)
+    .bind(id(), me, t.id, poolId, type, date, time ? null : "시간 협의", time, memo)
     .run();
   const pushed = await notify(c.env, t.id, {
     title: "새로운 일정 요청이 왔어요 📅",
-    body: `${c.get("name")}님이 ${date} ${pool.name} 일정을 요청했어요.`,
+    body: `${c.get("name")}님이 ${date} ${time ? `${time} ` : ""}${pool.name} 일정을 요청했어요.`,
     url: "/teacher",
   });
   return c.json({ ok: true, pushed });
 });
 
+/** 이 수업에 자리를 잡은 학생 수 */
+const TAKEN = "(select count(*) from lessons where event_id = e.id and status = 'scheduled')";
+/** 학생(?1)이 이 수업에 이미 한 신청 */
+const APPLIED = `(select r.id from schedule_requests r join lessons l on l.schedule_request_id = r.id
+  where r.event_id = e.id and r.student_id = ?1 and l.status = 'scheduled' limit 1)`;
+/** 한국 시각으로 지금 (YYYY-MM-DD HH:MM) */
+const clock = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
+/** 지금(?3) 신청할 수 있는 수업 e: 자리가 있고, 마감하지 않았고, 시작하지 않았고, 휴무가 아니다. */
+const OPEN = `(e.capacity is not null and e.closed_at is null and ${TAKEN} < e.capacity
+  and e.start_date || ' ' || coalesce(e.start_time, '24:00') > ?3
+  and not exists (select 1 from teacher_events o where o.teacher_id = e.teacher_id and o.is_off = 1 and e.start_date between o.start_date and o.end_date))`;
+
+/** 선생님이 올린 수업을 신청한다. 자리가 있으면 승인 없이 바로 잡히고 입금 대기가 된다. */
+app.post("/api/events/:id/request", student, async (c) => {
+  const me = c.get("userId");
+  const t = await myTeacher(c);
+  if (!t) throw new HttpError(403, "등록된 선생님이 없어요.");
+  await needInfo(c);
+  const db = c.env.DB;
+  const eventId = c.req.param("id");
+  const requestId = id();
+  const at = await db
+    .prepare("select start_date, start_time from teacher_events where id = ? and teacher_id = ?")
+    .bind(eventId, t.id)
+    .first<{ start_date: string; start_time: string | null }>();
+  if (!at) throw new HttpError(404, "없는 수업이에요.");
+  let { due, remind } = payDue(at.start_date, at.start_time);
+  // 신청 화면에서 보여준 기한을 그대로 지킨다. 화면을 오래 열어 두었으면 새 기한을 다시 보여준다.
+  const { dueAt: shown } = await body(c);
+  if (typeof shown === "string" && shown !== due) {
+    const late = Date.parse(due) - Date.parse(shown);
+    if (!(late > 0 && late <= 5 * 60_000)) throw new HttpError(409, "입금 기한이 바뀌었어요. 새 기한을 확인하고 다시 신청해 주세요.", "DUE_CHANGED");
+    due = new Date(shown).toISOString();
+  }
+  // 한 묶음(트랜잭션)이라 동시에 신청해도 정원을 넘지 않는다.
+  const [made] = await db.batch<{ requested_date: string; requested_start_time: string | null }>([
+    db
+      .prepare(
+        `insert into schedule_requests (id, student_id, teacher_id, pool_id, lesson_type, requested_date, requested_start_time, event_id,
+           status, approved_at, stage, due_at, remind_at, fee)
+         select ?2, ?1, e.teacher_id, e.pool_id, e.lesson_type, e.start_date, e.start_time, e.id, 'approved', ?6, 'payment', ?7, ?8, ${entryFee("e.start_date", "e")}
+         from teacher_events e where e.id = ?4 and e.teacher_id = ?5 and e.start_date = ?9 and e.start_time is ?10 and ${OPEN} and ${APPLIED} is null
+         returning requested_date, requested_start_time`,
+      )
+      .bind(me, requestId, clock(), eventId, t.id, now(), due, remind, at.start_date, at.start_time),
+    db
+      .prepare(
+        `insert into lessons (id, schedule_request_id, teacher_id, student_id, pool_id, lesson_type, lesson_date, start_time, event_id)
+         select ?, id, teacher_id, student_id, pool_id, lesson_type, requested_date, requested_start_time, event_id from schedule_requests where id = ?`,
+      )
+      .bind(id(), requestId),
+  ]);
+  const e = await db
+    .prepare(`select e.title, ${APPLIED} as applied from teacher_events e where e.id = ?2 and e.teacher_id = ?3`)
+    .bind(me, eventId, t.id)
+    .first<{ title: string; applied: string | null }>();
+  const r = made.results[0];
+  if (!r) {
+    throw new HttpError(409, e?.applied ? "이미 신청한 수업이에요." : "마감된 수업이에요. 다른 수업을 골라 주세요.");
+  }
+  c.executionCtx.waitUntil(
+    notify(c.env, t.id, {
+      title: "수업 신청이 들어왔어요 📅",
+      body: `${c.get("name")}님 · ${r.requested_date} ${r.requested_start_time ?? ""} ${e?.title}. 입금을 기다리고 있어요.`,
+      url: requestUrl(requestId, "teacher"),
+    }),
+  );
+  return c.json({ id: requestId });
+});
+
 // ---------- 선생님 ----------
+
+const HOUR = 3600_000;
+/** 한국 시각으로 쓴 날짜와 시각 */
+const kst = (at: number) => new Date(at + 9 * HOUR).toISOString();
+/** 수업 시작. 시각을 정하지 않은 수업은 그날이 끝날 때로 본다. */
+const startOf = (date: string, time: string | null) => Date.parse(`${date}T${time ?? "23:59"}:00+09:00`);
+
+/**
+ * 지금부터의 입금 기한: 24시간, 수업이 오늘이나 내일이면 3시간. 수업 시작을 넘기지 않는다.
+ * 화면에 분까지만 보여주므로 초는 버린다. 마감 알림은 3시간 전, 기한이 짧으면 남은 시간의 1/3 전에 보낸다.
+ */
+function payDue(date: string, time: string | null) {
+  const at = Date.now();
+  const hours = date <= kst(at + 24 * HOUR).slice(0, 10) ? 3 : 24;
+  const due = Math.floor(Math.min(at + hours * HOUR, startOf(date, time)) / 60_000) * 60_000;
+  if (due <= at) throw new HttpError(409, "수업 시작 시각이 이미 지났어요. 다른 날짜로 정해 주세요.");
+  return { due: new Date(due).toISOString(), remind: new Date(due - Math.min(3 * HOUR, (due - at) / 3)).toISOString() };
+}
+/** 알림에 쓰는 기한: 12월 29일 14:35 */
+const dueText = (due: string) => {
+  const [, month, day, time] = kst(Date.parse(due)).match(/-(\d+)-(\d+)T(\d+:\d+)/)!;
+  return `${Number(month)}월 ${Number(day)}일 ${time}`;
+};
+const requestUrl = (requestId: string | undefined, as: Role) => `/request?id=${requestId}&as=${as}`;
+
+/** 신청(r)이나 수업(e)의 풀장에 저장해 둔 기본 입장료. 토·일요일은 주말 요금이다. */
+const entryFee = (date = "r.requested_date", of = "r") =>
+  `(select case when strftime('%w', ${date}) in ('0', '6') then coalesce(tp.weekend_fee, tp.entry_fee) else tp.entry_fee end
+    from teacher_pools tp where tp.teacher_id = ${of}.teacher_id and tp.pool_id = ${of}.pool_id)`;
 
 /** 선생님 홈: 학생들이 보낸 모든 승인 요청(등록, 과제, 일정) */
 app.get("/api/teacher/home", teacher, async (c) => {
   const me = c.get("userId");
   const all = (sql: string) => c.env.DB.prepare(sql).bind(me).all();
-  const [counts, registrations, tasks, schedules] = await Promise.all([
+  const [counts, registrations, tasks, schedules, left, progress, tuitions, links] = await Promise.all([
     c.env.DB.prepare(
       `select (select count(*) from teacher_students where teacher_id = ?1) as students,
               (select count(*) from teacher_pools where teacher_id = ?1) as pools`,
@@ -709,7 +877,9 @@ app.get("/api/teacher/home", teacher, async (c) => {
       .bind(me)
       .first(),
     all(
-      `select r.id, r.student_id, p.name as student_name, p.phone as student_phone, p.level, p.memo, k.name as course_name
+      `select r.id, r.student_id, p.name as student_name, p.phone as student_phone, p.level, p.memo, k.name as course_name,
+              exists (select 1 from tuitions u where u.student_id = r.student_id and u.teacher_id = r.teacher_id and u.course_id = r.course_id) as charged,
+              (select fee from course_fees f where f.teacher_id = r.teacher_id and f.course_id = r.course_id) as default_fee
        from teacher_requests r join profiles p on p.id = r.student_id join courses k on k.id = r.course_id
        where r.teacher_id = ? and r.status = 'pending' order by r.created_at`,
     ),
@@ -721,10 +891,31 @@ app.get("/api/teacher/home", teacher, async (c) => {
     ),
     all(
       `select r.id, r.student_id, s.name as student_name, s.phone as student_phone, r.lesson_type, r.requested_date,
-              r.requested_start_time, r.requested_end_time, r.memo, p.name as pool_name
+              r.requested_start_time, r.requested_end_time, r.memo, r.proposed_date, r.proposed_time, ${entryFee()} as default_fee,
+              (select count(*) from request_memos where request_id = r.id) as memos, p.name as pool_name
        from schedule_requests r join profiles s on s.id = r.student_id join pools p on p.id = r.pool_id
        where r.teacher_id = ? and r.status = 'pending' order by r.requested_date, r.created_at`,
     ),
+    // 수업을 신청한 학생의 수행과제. 무엇을 할 차례인지 보고 승인한다.
+    all(
+      `select s.id, s.student_id, s.status, k.name as course_name, t.title, t.target_value
+       from student_tasks s join courses k on k.id = s.course_id join course_tasks t on t.id = s.course_task_id
+       where s.teacher_id = ?1 and s.student_id in (select student_id from schedule_requests where teacher_id = ?1 and status = 'pending')
+       order by k.sort_order, k.name, t.sort_order`,
+    ),
+    // 승인했지만 아직 확정하지 않은 신청
+    all(
+      `select ${REQUEST_ROW}, s.name as other_name,
+         (select count(*) from student_tasks where student_id = r.student_id and teacher_id = r.teacher_id and status <> 'done') as left_tasks from schedule_requests r join pools p on p.id = r.pool_id
+         join profiles s on s.id = r.student_id left join teacher_events e on e.id = r.event_id
+       where r.teacher_id = ? and r.status = 'approved' and r.stage <> 'confirmed' order by r.requested_date, r.created_at limit 200`,
+    ),
+    all(
+      `select u.id, u.fee, u.sent_at, k.name as course_name, s.name as student_name
+       from tuitions u join courses k on k.id = u.course_id join profiles s on s.id = u.student_id
+       where u.teacher_id = ? and u.fee > 0 and u.paid_at is null order by u.created_at`,
+    ),
+    c.env.DB.prepare("select pay_url from profiles where id = ?").bind(me).first<{ pay_url: string | null }>(),
   ]);
   return c.json({
     name: c.get("name"),
@@ -732,35 +923,298 @@ app.get("/api/teacher/home", teacher, async (c) => {
     registrations: registrations.results,
     tasks: tasks.results,
     schedules: schedules.results,
+    student_tasks: left.results,
+    progress: progress.results,
+    tuitions: tuitions.results,
+    has_pay_url: !!links?.pay_url,
   });
 });
 
+/** fee를 보내면 이 학생만 그 금액으로, 보내지 않으면 기본 금액으로 승인한다. 승인한 금액은 나중에 기본 금액을 바꿔도 그대로다. */
 app.post("/api/teacher/schedule-requests/:id", teacher, async (c) => {
-  const approve = decision(await body(c));
+  const b = await body(c);
+  const approve = decision(b);
+  const fee = feeOf(b.fee);
   const at = now();
-  const r = await c.env.DB.prepare(
-    `update schedule_requests set status = ?, ${approve ? "approved_at" : "rejected_at"} = ?
-     where id = ? and teacher_id = ? and status = 'pending' returning *`,
-  )
-    .bind(approve ? "approved" : "rejected", at, c.req.param("id"), c.get("userId"))
-    .first<Record<string, string | null> & { id: string; student_id: string } & Parameters<typeof when>[0]>();
+  const db = c.env.DB;
+  const requestId = c.req.param("id");
+  const me = c.get("userId");
+  const asked = await db
+    .prepare("select requested_date, requested_start_time from schedule_requests where id = ? and teacher_id = ? and status = 'pending'")
+    .bind(requestId, me)
+    .first<{ requested_date: string; requested_start_time: string | null }>();
+  if (!asked) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
+  // 입금 기한은 승인한 때부터 센다.
+  const pay = approve ? payDue(asked.requested_date, asked.requested_start_time) : null;
+  // 한 묶음(트랜잭션)이라 수업이 만들어졌을 때만 승인된다.
+  const results = await db.batch([
+    ...(approve
+      ? [
+          db
+            .prepare(
+              `insert or ignore into lessons (id, schedule_request_id, teacher_id, student_id, pool_id, lesson_type, lesson_date, start_time, end_time)
+               select ?, id, teacher_id, student_id, pool_id, lesson_type, requested_date, requested_start_time, requested_end_time
+               from schedule_requests where id = ? and teacher_id = ? and status = 'pending'`,
+            )
+            .bind(id(), requestId, me),
+        ]
+      : []),
+    db
+      .prepare(
+        `update schedule_requests as r set status = ?, ${approve ? "approved_at" : "rejected_at"} = ?, proposed_date = null, proposed_time = null
+           ${approve ? `, stage = 'payment', due_at = ?, remind_at = ?, fee = ${b.fee === undefined ? entryFee() : "?"}` : ""}
+         where id = ? and teacher_id = ? and status = 'pending'
+         ${approve ? "and exists (select 1 from lessons where schedule_request_id = r.id)" : ""} returning *`,
+      )
+      .bind(approve ? "approved" : "rejected", at, ...(pay ? [pay.due, pay.remind] : []), ...(approve && b.fee !== undefined ? [fee] : []), requestId, me),
+  ]);
+  const r = results[approve ? 1 : 0].results[0] as (Parameters<typeof when>[0] & { student_id: string; requested_date: string }) | undefined;
   if (!r) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
-  if (approve) {
-    await c.env.DB.prepare(
-      `insert or ignore into lessons (id, schedule_request_id, teacher_id, student_id, pool_id, lesson_type, lesson_date, start_time, end_time)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(id(), r.id, r.teacher_id, r.student_id, r.pool_id, r.lesson_type, r.requested_date, r.requested_start_time, r.requested_end_time)
-      .run();
-  }
   const who = c.get("name");
   c.executionCtx.waitUntil(
     notify(c.env, r.student_id, {
       title: approve ? "일정 요청이 승인됐어요 ✅" : "일정 요청을 확인해 주세요",
-      body: approve
-        ? `${who} 선생님이 ${r.requested_date} ${when(r)} 일정을 승인했어요.`
+      body: pay
+        ? `${who} 선생님이 ${r.requested_date} ${when(r)} 일정을 승인했어요. ${dueText(pay.due)}까지 입금해 주세요.`
         : `${who} 선생님이 ${r.requested_date} 일정 요청을 승인하지 못했어요.`,
-      url: "/student",
+      url: requestUrl(requestId, "student"),
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+const STAGES = ["payment", "paid", "booked", "confirmed"] as const;
+/** 단계를 넘길 때 학생에게 보내는 말 */
+const STAGE_MESSAGE = {
+  paid: ["입금을 확인했어요 💰", "이제 선생님이 풀장을 예약해요."],
+  booked: ["풀장을 예약했어요 🏊", "선생님이 확정하면 다시 알려드려요."],
+  confirmed: ["수업이 확정됐어요 🎉", "수업 날 만나요!"],
+} as const;
+
+type Mine = { requested_date: string; student_id: string; teacher_id: string };
+/** 학생에게 이 신청에 생긴 일을 알린다. */
+const tellStudent = (c: C, r: Mine, title: string, text: string) =>
+  c.executionCtx.waitUntil(
+    notify(c.env, r.student_id, { title, body: `${r.requested_date} 수업 · ${text}`, url: requestUrl(c.req.param("id"), "student") }),
+  );
+const gone = () => new HttpError(409, "이미 바뀐 신청이에요. 화면을 새로 열어 주세요.");
+
+/** 입금 확인 → 풀장 예약 → 확정으로 한 단계씩만 넘긴다. */
+app.post("/api/teacher/schedule-requests/:id/stage", teacher, async (c) => {
+  const { to } = await body(c);
+  if (to !== "paid" && to !== "booked" && to !== "confirmed") throw new HttpError(400, "잘못된 요청이에요.");
+  const r = await c.env.DB.prepare(
+    "update schedule_requests set stage = ? where id = ? and teacher_id = ? and status = 'approved' and stage = ? returning *",
+  )
+    .bind(to, c.req.param("id"), c.get("userId"), STAGES[STAGES.indexOf(to) - 1])
+    .first<Mine>();
+  if (!r) throw gone();
+  const [title, message] = STAGE_MESSAGE[to];
+  tellStudent(c, r, title, message);
+  return c.json({ ok: true });
+});
+
+/** 이 학생의 입장료만 고친다. 학생이 입금했다고 알린 뒤에는 바꾸지 않는다. */
+app.put("/api/teacher/schedule-requests/:id/fee", teacher, async (c) => {
+  const fee = feeOf((await body(c)).fee);
+  const r = await c.env.DB.prepare(
+    `update schedule_requests set fee = ? where id = ? and teacher_id = ? and status = 'approved' and stage = 'payment' and sent_at is null returning *`,
+  )
+    .bind(fee, c.req.param("id"), c.get("userId"))
+    .first<Mine>();
+  if (!r) throw gone();
+  tellStudent(c, r, "풀장 입장료가 바뀌었어요 💳", fee === null ? "금액은 선생님께 확인해 주세요." : `${fee.toLocaleString("ko-KR")}원을 입금해 주세요.`);
+  return c.json({ ok: true });
+});
+
+/** 승인한 신청을 취소한다. 잡아 둔 자리도 비운다. */
+app.post("/api/teacher/schedule-requests/:id/cancel", teacher, async (c) => {
+  const db = c.env.DB;
+  const at = now();
+  const [cancelled] = await db.batch<Mine>([
+    db
+      .prepare(
+        `update schedule_requests set status = 'rejected', rejected_at = ?1, cancelled_at = ?1
+         where id = ?2 and teacher_id = ?3 and status = 'approved' and (stage <> 'confirmed' or requested_date >= ?4) returning *`,
+      )
+      .bind(at, c.req.param("id"), c.get("userId"), today()),
+    db
+      .prepare(
+        `update lessons set status = 'cancelled' where schedule_request_id = ?
+         and exists (select 1 from schedule_requests where id = schedule_request_id and teacher_id = ? and cancelled_at is not null)`,
+      )
+      .bind(c.req.param("id"), c.get("userId")),
+  ]);
+  const r = cancelled.results[0];
+  if (!r) throw gone();
+  tellStudent(c, r, "수업이 취소됐어요", "환불은 선생님과 상의해 주세요.");
+  return c.json({ ok: true });
+});
+
+/** 답하기 전인 신청에 다른 날짜를 제안한다. 다시 보내면 새 날짜로 바뀐다. */
+app.post("/api/teacher/schedule-requests/:id/proposal", teacher, async (c) => {
+  const b = await body(c);
+  const date = required(b, "date", 10);
+  const time = timeOf(b);
+  if (!realDate(date) || date < today()) throw new HttpError(400, "오늘 이후의 날짜를 선택해 주세요.");
+  const off = await c.env.DB.prepare("select 1 from teacher_events where teacher_id = ? and is_off = 1 and ? between start_date and end_date")
+    .bind(c.get("userId"), date)
+    .first();
+  if (off) throw new HttpError(409, "휴무로 표시한 날이에요. 다른 날짜를 골라 주세요.");
+  const r = await c.env.DB.prepare(
+    `update schedule_requests as r set proposed_date = ?1, proposed_time = ?2, proposed_fee = case when ?3 then ?4 else ${entryFee("?1")} end
+     where id = ?5 and teacher_id = ?6 and status = 'pending' returning *`,
+  )
+    .bind(date, time, b.fee === undefined ? 0 : 1, feeOf(b.fee), c.req.param("id"), c.get("userId"))
+    .first<Mine>();
+  if (!r) throw gone();
+  tellStudent(c, r, "선생님이 다른 날짜를 제안했어요 📅", `${date} ${time ?? "시간 협의"} 어떠세요?`);
+  return c.json({ ok: true });
+});
+
+/** 학생이 제안에 답한다. 받아들이면 선생님이 이미 좋다고 한 날짜이므로 바로 입금 대기가 된다. */
+app.post("/api/schedule-requests/:id/proposal", student, async (c) => {
+  const accept = decision(await body(c));
+  const db = c.env.DB;
+  const requestId = c.req.param("id");
+  const me = c.get("userId");
+  const offer = await db
+    .prepare("select proposed_date, proposed_time from schedule_requests where id = ? and student_id = ? and status = 'pending' and proposed_date is not null")
+    .bind(requestId, me)
+    .first<{ proposed_date: string; proposed_time: string | null }>();
+  if (!offer) throw gone();
+  const pay = accept ? payDue(offer.proposed_date, offer.proposed_time) : null;
+  const [answered] = await db.batch<Mine>([
+    pay
+      ? db
+          .prepare(
+            `update schedule_requests set requested_date = proposed_date, requested_start_time = proposed_time, requested_end_time = null,
+               requested_session = case when proposed_time is null then '시간 협의' end, proposed_date = null, proposed_time = null, fee = proposed_fee,
+               status = 'approved', approved_at = ?, stage = 'payment', due_at = ?, remind_at = ?
+             where id = ? and student_id = ? and status = 'pending' and proposed_date = ? and proposed_time is ? returning *`,
+          )
+          .bind(now(), pay.due, pay.remind, requestId, me, offer.proposed_date, offer.proposed_time)
+      : db
+          .prepare(
+            `update schedule_requests set proposed_date = null, proposed_time = null
+             where id = ? and student_id = ? and status = 'pending' and proposed_date is not null returning *`,
+          )
+          .bind(requestId, me),
+    ...(accept
+      ? [
+          db
+            .prepare(
+              `insert or ignore into lessons (id, schedule_request_id, teacher_id, student_id, pool_id, lesson_type, lesson_date, start_time)
+               select ?, id, teacher_id, student_id, pool_id, lesson_type, requested_date, requested_start_time
+               from schedule_requests where id = ? and student_id = ? and status = 'approved'`,
+            )
+            .bind(id(), requestId, me),
+        ]
+      : []),
+  ]);
+  const r = answered.results[0];
+  if (!r) throw gone();
+  c.executionCtx.waitUntil(
+    notify(c.env, r.teacher_id, {
+      title: accept ? "제안한 날짜를 받아들였어요 ✅" : "제안한 날짜가 어렵대요",
+      body: accept ? `${c.get("name")}님 · ${r.requested_date} 수업이 입금 대기로 넘어갔어요.` : `${c.get("name")}님 · 다른 날짜를 제안하거나 메모를 남겨 주세요.`,
+      url: requestUrl(requestId, "teacher"),
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+/** 학생이 입금했다고 알린다. 확인은 선생님이 한다. 알린 신청은 기한이 지나도 자동으로 취소하지 않는다. */
+app.post("/api/schedule-requests/:id/sent", student, async (c) => {
+  const r = await c.env.DB.prepare(
+    `update schedule_requests set sent_at = ?1 where id = ?2 and student_id = ?3 and status = 'approved' and stage = 'payment' and sent_at is null
+       and due_at > ?1 returning *`,
+  )
+    .bind(now(), c.req.param("id"), c.get("userId"))
+    .first<Mine>();
+  if (!r) throw new HttpError(409, "입금 기한이 지났거나 이미 바뀐 신청이에요. 이미 보냈다면 선생님께 알려 주세요.");
+  c.executionCtx.waitUntil(
+    notify(c.env, r.teacher_id, {
+      title: "학생이 입금했대요 💰",
+      body: `${c.get("name")}님 · ${r.requested_date} 수업. 입금을 확인해 주세요.`,
+      url: requestUrl(c.req.param("id"), "teacher"),
+    }),
+  );
+  return c.json({ ok: true });
+});
+
+/** 이 신청의 학생이나 선생님인지 확인한다. 둘 다인 관리자는 as로 고른다. */
+async function partOf(c: C, as: unknown) {
+  const r = await c.env.DB.prepare("select student_id, teacher_id, requested_date from schedule_requests where id = ?")
+    .bind(c.req.param("id"))
+    .first<Mine>();
+  const me = c.get("userId");
+  if (!r || (r.student_id !== me && r.teacher_id !== me)) throw new HttpError(404, "없는 신청이에요.");
+  const role: Role = r.student_id === r.teacher_id ? (as === "teacher" ? "teacher" : "student") : r.teacher_id === me ? "teacher" : "student";
+  return { ...r, role };
+}
+
+/** 신청 하나의 모든 것. 학생과 그 선생님만 본다. */
+app.get("/api/schedule-requests/:id", signedIn, async (c) => {
+  const part = await partOf(c, c.req.query("as"));
+  const { role } = part;
+  const other = role === "teacher" ? "s" : "t";
+  const [r, memos, tasks] = await Promise.all([
+    c.env.DB.prepare(
+      `select ${REQUEST_ROW}, r.memo, r.fee, ${role === "teacher" ? `${entryFee()} as default_fee, ` : ""}
+         (select entry_fee from teacher_pools where teacher_id = r.teacher_id and pool_id = r.pool_id) as entry_fee,
+         (select weekend_fee from teacher_pools where teacher_id = r.teacher_id and pool_id = r.pool_id) as weekend_fee, e.capacity, ${TAKEN} as taken, ${other}.name as other_name, ${other}.phone as other_phone,
+         t.pay_url, t.chat_url
+       from schedule_requests r join pools p on p.id = r.pool_id join profiles s on s.id = r.student_id join profiles t on t.id = r.teacher_id
+         left join teacher_events e on e.id = r.event_id
+       where r.id = ?`,
+    )
+      .bind(c.req.param("id"))
+      .first<{ status: string; proposed_date: string | null; proposed_time: string | null }>(),
+    c.env.DB.prepare("select id, from_role, text, created_at from request_memos where request_id = ? order by created_at, rowid")
+      .bind(c.req.param("id"))
+      .all(),
+    // 선생님은 이 학생이 무엇을 할 차례인지 함께 본다.
+    role === "teacher"
+      ? c.env.DB.prepare(
+          `select s.id, s.student_id, s.status, k.name as course_name, t.title, t.target_value
+           from student_tasks s join courses k on k.id = s.course_id join course_tasks t on t.id = s.course_task_id
+           where s.student_id = ? and s.teacher_id = ? order by k.sort_order, k.name, t.sort_order`,
+        )
+          .bind(part.student_id, part.teacher_id)
+          .all()
+      : null,
+  ]);
+  // 제안을 지금 받아들이면 언제까지 입금해야 하는지
+  let acceptDue = null;
+  if (r?.status === "pending" && r.proposed_date) {
+    try {
+      acceptDue = payDue(r.proposed_date, r.proposed_time).due;
+    } catch {
+      // 제안한 시각이 이미 지났다.
+    }
+  }
+  return c.json({ ...r, role, accept_due_at: acceptDue, today: today(), memo_list: memos.results, tasks: tasks?.results });
+});
+
+app.post("/api/schedule-requests/:id/memos", signedIn, async (c) => {
+  const b = await body(c);
+  const memo = required(b, "text", 200);
+  const r = await partOf(c, b.as);
+  const { meta } = await c.env.DB.prepare(
+    `insert into request_memos (id, request_id, from_role, text, created_at)
+     select ?1, ?2, ?3, ?4, ?5 where (select count(*) from request_memos where request_id = ?2) < 200`,
+  )
+    .bind(id(), c.req.param("id"), r.role, memo, now())
+    .run();
+  if (!meta.changes) throw new HttpError(409, "메모가 너무 많아요. 오픈채팅이나 전화로 이야기해 주세요.");
+  const to: Role = r.role === "teacher" ? "student" : "teacher";
+  const who = await c.env.DB.prepare("select name from profiles where id = ?").bind(c.get("userId")).first<{ name: string | null }>();
+  c.executionCtx.waitUntil(
+    notify(c.env, to === "teacher" ? r.teacher_id : r.student_id, {
+      title: `${who?.name ?? "이름 없음"}${r.role === "teacher" ? " 선생" : ""}님의 메모 💬`,
+      body: memo,
+      url: requestUrl(c.req.param("id"), to),
     }),
   );
   return c.json({ ok: true });
@@ -782,7 +1236,9 @@ app.get("/api/teacher/students", teacher, async (c) => {
  * 다른 선생님이 있던 학생은 옮겨 온다. 예전 선생님께 보낸 미처리 요청은 거두고, 이미 잡힌 수업과 과제 기록은 남긴다.
  */
 app.post("/api/teacher/student-requests/:id", teacher, async (c) => {
-  const approve = decision(await body(c));
+  const b = await body(c);
+  const approve = decision(b);
+  const fee = feeOf(b.fee);
   const me = c.get("userId");
   const db = c.env.DB;
   const r = await db
@@ -816,6 +1272,13 @@ app.post("/api/teacher/student-requests/:id", teacher, async (c) => {
            select lower(hex(randomblob(16))), ?, ?, course_id, id from course_tasks where course_id = ?`,
         )
         .bind(r.student_id, me, r.course_id),
+      // 이 과정을 처음 등록할 때만 한 줄이 생긴다.
+      db
+        .prepare(
+          `insert or ignore into tuitions (id, teacher_id, student_id, course_id, fee, created_at)
+           select ?1, ?2, ?3, ?4, coalesce(case when ?6 then ?7 else (select fee from course_fees where teacher_id = ?2 and course_id = ?4) end, 0), ?5`,
+        )
+        .bind(id(), me, r.student_id, r.course_id, now(), b.fee === undefined ? 0 : 1, fee),
     ]);
     before = left.results.map((t) => t.teacher_id);
   } else {
@@ -912,6 +1375,106 @@ app.post("/api/teacher/pools/:id/main", teacher, async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- 입금과 오픈채팅 ----------
+
+/** 붙여 넣은 글에서 정해진 카카오 주소만 꺼낸다. 학생이 다른 사이트로 가지 않게 한다. */
+function kakaoLink(b: Body, key: string, hosts: string[], message: string): string | null {
+  const value = text(b, key, 500);
+  if (!value) return null;
+  try {
+    const url = new URL(value.match(/https:\/\/\S+/)?.[0] ?? "");
+    if (hosts.includes(url.host) && url.pathname.length > 1 && !url.username) return url.href;
+  } catch {}
+  throw new HttpError(400, message);
+}
+
+function feeOf(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 10_000_000) throw new HttpError(400, "금액을 확인해 주세요.");
+  return v;
+}
+
+/** {id: 금액, ...}의 목록 */
+function feeList(v: unknown): Body[] {
+  if (!Array.isArray(v) || v.length > 200 || v.some((x) => !x || typeof x !== "object" || typeof x.id !== "string")) {
+    throw new HttpError(400, "잘못된 요청이에요.");
+  }
+  return v as Body[];
+}
+
+app.get("/api/teacher/payment", teacher, async (c) => {
+  const me = c.get("userId");
+  const [links, pools, courses] = await Promise.all([
+    c.env.DB.prepare("select pay_url, chat_url from profiles where id = ?").bind(me).first(),
+    c.env.DB.prepare(
+      `select p.id, p.name, tp.entry_fee, tp.weekend_fee from teacher_pools tp join pools p on p.id = tp.pool_id
+       where tp.teacher_id = ? order by tp.is_main desc, tp.created_at`,
+    )
+      .bind(me)
+      .all(),
+    c.env.DB.prepare(
+      `select k.id, k.name, f.fee from courses k left join course_fees f on f.course_id = k.id and f.teacher_id = ?
+       where k.is_active = 1 order by k.sort_order, k.name`,
+    )
+      .bind(me)
+      .all(),
+  ]);
+  return c.json({ ...links, pools: pools.results, courses: courses.results });
+});
+
+/** 이미 안내한 금액은 바뀌지 않고, 다음 승인부터 쓴다. */
+app.put("/api/teacher/payment", teacher, async (c) => {
+  const b = await body(c);
+  const me = c.get("userId");
+  const db = c.env.DB;
+  const pay = kakaoLink(b, "payUrl", ["qr.kakaopay.com", "link.kakaopay.com"], "카카오페이 송금 링크를 확인해 주세요. https://qr.kakaopay.com/ 으로 시작해요.");
+  const chat = kakaoLink(b, "chatUrl", ["open.kakao.com"], "오픈채팅 링크를 확인해 주세요. https://open.kakao.com/ 으로 시작해요.");
+  const pools = feeList(b.pools).map((p) => [feeOf(p.fee), feeOf(p.weekendFee), me, p.id] as const);
+  const courses = feeList(b.courses).map((k) => [String(k.id), feeOf(k.fee)] as const);
+  await db.batch([
+    db.prepare("update profiles set pay_url = ?, chat_url = ? where id = ?").bind(pay, chat, me),
+    ...pools.map((p) => db.prepare("update teacher_pools set entry_fee = ?, weekend_fee = ? where teacher_id = ? and pool_id = ?").bind(...p)),
+    ...courses.map(([course, fee]) =>
+      fee === null
+        ? db.prepare("delete from course_fees where teacher_id = ? and course_id = ?").bind(me, course)
+        : db
+            .prepare(
+              `insert into course_fees (teacher_id, course_id, fee) select ?, id, ? from courses where id = ?
+               on conflict (teacher_id, course_id) do update set fee = excluded.fee`,
+            )
+            .bind(me, fee, course),
+    ),
+  ]);
+  return c.json({ ok: true });
+});
+
+/** 학생이 과정 수업료를 보냈다고 알린다. */
+app.post("/api/tuitions/:id/sent", student, async (c) => {
+  const r = await c.env.DB.prepare(
+    `update tuitions set sent_at = ? where id = ? and student_id = ? and sent_at is null and paid_at is null
+     returning teacher_id, (select name from courses where id = course_id) as course_name`,
+  )
+    .bind(now(), c.req.param("id"), c.get("userId"))
+    .first<{ teacher_id: string; course_name: string }>();
+  if (!r) throw gone();
+  c.executionCtx.waitUntil(
+    notify(c.env, r.teacher_id, { title: "학생이 수업료를 보냈대요 💰", body: `${c.get("name")}님 · ${r.course_name} 수업료를 확인해 주세요.`, url: "/teacher" }),
+  );
+  return c.json({ ok: true });
+});
+
+app.post("/api/teacher/tuitions/:id/paid", teacher, async (c) => {
+  const r = await c.env.DB.prepare(
+    `update tuitions set paid_at = ? where id = ? and teacher_id = ? and paid_at is null
+     returning student_id, (select name from courses where id = course_id) as course_name`,
+  )
+    .bind(now(), c.req.param("id"), c.get("userId"))
+    .first<{ student_id: string; course_name: string }>();
+  if (!r) throw gone();
+  c.executionCtx.waitUntil(notify(c.env, r.student_id, { title: "수업료를 확인했어요 💰", body: `${r.course_name} 과정 수업료 입금을 확인했어요.`, url: "/student" }));
+  return c.json({ ok: true });
+});
+
 // ---------- 시간표 ----------
 
 /** 오늘부터의 수업. 학생은 자기를 수락한 선생님의 것만 보고, 다른 학생의 이름은 받지 않는다. */
@@ -932,18 +1495,23 @@ app.get("/api/timetable", signedIn, async (c) => {
   const since = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
   const [events, note] = await Promise.all([
     c.env.DB.prepare(
-      `select id, title, start_date, end_date, start_time, memo from teacher_events
-       where teacher_id = ? and end_date >= ? order by start_date, start_time is null, start_time, created_at limit 500`,
+      `select e.id, e.title, e.start_date, e.end_date, e.start_time, e.memo, e.capacity, e.pool_id, e.lesson_type, p.name as pool_name,
+         e.closed_at is not null as closed, e.is_off, ${TAKEN} as taken, ${OPEN} as open,
+         case when ?4 then null else ${APPLIED} end as my_request
+       from teacher_events e left join pools p on p.id = e.pool_id
+       where e.teacher_id = ?2 and e.end_date >= ?5 order by e.start_date, e.start_time is null, e.start_time, e.created_at limit 500`,
     )
-      .bind(of.id, since)
-      .all(),
+      .bind(me, of.id, clock(), own ? 1 : 0, since)
+      .all<Record<"closed" | "is_off" | "open", number>>(),
     c.env.DB.prepare("select timetable_note as note from profiles where id = ?").bind(of.id).first<{ note: string | null }>(),
   ]);
   const { results } = await c.env.DB.prepare(
-    `select l.id, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
+    `select l.id, l.event_id, case when ?4 = 0 or l.student_id = ?2 then l.schedule_request_id end as request_id,
+       case when ?4 = 0 or l.student_id = ?2 then r.stage end as stage, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
        case when ?1 = ?2 or l.student_id = ?2 then s.name end as student_name,
+       case when ?4 = 0 then l.student_id end as student_id, case when ?4 = 0 then s.phone end as student_phone,
        case when l.teacher_id <> ?1 then t.name end as other_teacher
-     from lessons l join pools p on p.id = l.pool_id join profiles s on s.id = l.student_id join profiles t on t.id = l.teacher_id
+     from lessons l join schedule_requests r on r.id = l.schedule_request_id join pools p on p.id = l.pool_id join profiles s on s.id = l.student_id join profiles t on t.id = l.teacher_id
      where (l.teacher_id = ?1 or (?4 and l.student_id = ?2)) and l.status = 'scheduled' and l.lesson_date >= ?3
      order by l.lesson_date, l.start_time is null, l.start_time, l.created_at limit 1000`,
   )
@@ -955,47 +1523,164 @@ app.get("/api/timetable", signedIn, async (c) => {
     note: note?.note ?? null,
     /** 자기 시간표를 보는 선생님만 일정과 안내글을 고친다 */
     editable: own,
-    events: events.results,
+    events: events.results.map((e) => ({ ...e, closed: !!e.closed, is_off: !!e.is_off, open: !!e.open })),
     lessons: results.map((r) => ({ ...r, mine: !!r.mine })),
   });
 });
+
+/** 24시간 표기 시각. 대충 적은 것은 화면에서 바꿔 보낸다(src/lib/time.ts). */
+function timeOf(b: Body): string | null {
+  const time = text(b, "time", 5);
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, "시각은 19:30처럼 적어 주세요.");
+  return time || null;
+}
 
 /** 일정에 적은 값을 확인해서 title, start_date, end_date, start_time, memo 순서로 돌려준다. */
 function eventOf(b: Body) {
   const title = required(b, "title", 60);
   const date = required(b, "date", 10);
-  const time = text(b, "time", 5);
+  const time = timeOf(b);
   const memo = text(b, "memo", 300) || null;
   const days = b.days ?? 1;
   if (!realDate(date)) throw new HttpError(400, "날짜를 확인해 주세요.");
-  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, "시각은 19:30처럼 적어 주세요.");
   if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 60) throw new HttpError(400, "며칠 동안인지 1에서 60 사이로 적어 주세요.");
   const end = new Date(Date.parse(date) + (days - 1) * 86400_000).toISOString().slice(0, 10);
-  return [title, date, end, time || null, memo] as const;
+  return [title, date, end, time, memo] as const;
+}
+
+/** 학생 신청을 받는 수업이면 capacity, pool_id, lesson_type. 받지 않으면 모두 null */
+async function classOf(c: C, b: Body) {
+  if (b.isOff === true || b.capacity === null || b.capacity === undefined) return [null, null, null] as const;
+  const { capacity } = b;
+  if (typeof capacity !== "number" || !Number.isInteger(capacity) || capacity < 1 || capacity > 100) {
+    throw new HttpError(400, "최대 인원은 1에서 100 사이로 적어 주세요.");
+  }
+  const poolId = required(b, "poolId", 64);
+  const type = required(b, "lessonType", 20);
+  if (!LESSON_TYPES.includes(type)) throw new HttpError(400, "수업 종류를 선택해 주세요.");
+  // type은 위에서 정해진 세 값 중 하나로 확인했다.
+  const pool = await c.env.DB.prepare(`select 1 from teacher_pools where teacher_id = ? and pool_id = ? and can_${type} = 1`)
+    .bind(c.get("userId"), poolId)
+    .first();
+  if (!pool) throw new HttpError(400, "활동 풀장에 등록한 풀장과 수업 종류만 고를 수 있어요.");
+  return [capacity, poolId, type] as const;
 }
 
 /** 선생님이 직접 적는 일정. 학생들의 시간표에도 보인다. */
 app.post("/api/teacher/events", teacher, async (c) => {
-  const event = eventOf(await body(c));
-  await c.env.DB.prepare("insert into teacher_events (title, start_date, end_date, start_time, memo, id, teacher_id) values (?, ?, ?, ?, ?, ?, ?)")
-    .bind(...event, id(), c.get("userId"))
-    .run();
-  return c.json({ ok: true });
-});
-
-app.put("/api/teacher/events/:id", teacher, async (c) => {
-  const event = eventOf(await body(c));
-  const { meta } = await c.env.DB.prepare(
-    "update teacher_events set title = ?, start_date = ?, end_date = ?, start_time = ?, memo = ? where id = ? and teacher_id = ?",
+  const b = await body(c);
+  const event = eventOf(b);
+  const lesson = await classOf(c, b);
+  await c.env.DB.prepare(
+    `insert into teacher_events (title, start_date, end_date, start_time, memo, capacity, pool_id, lesson_type, is_off, id, teacher_id)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(...event, c.req.param("id"), c.get("userId"))
+    .bind(...event, ...lesson, b.isOff === true ? 1 : 0, id(), c.get("userId"))
     .run();
-  if (!meta.changes) throw new HttpError(404, "없는 일정이에요.");
   return c.json({ ok: true });
 });
 
+type EventRow = { title: string; start_date: string; start_time: string | null; capacity: number | null; pool_id: string | null; lesson_type: string | null; is_off: number };
+const myEvent = async (c: C) => {
+  const e = await c.env.DB.prepare("select * from teacher_events where id = ? and teacher_id = ?")
+    .bind(c.req.param("id"), c.get("userId"))
+    .first<EventRow>();
+  if (!e) throw new HttpError(404, "없는 일정이에요.");
+  return e;
+};
+/** 이 수업에 자리를 잡은 학생들 */
+const attendees = async (c: C) => {
+  const { results } = await c.env.DB.prepare(
+    "select distinct student_id as id from lessons where event_id = ? and status = 'scheduled'",
+  )
+    .bind(c.req.param("id"))
+    .all<{ id: string }>();
+  return results.map((r) => r.id);
+};
+
+/** 신청한 학생이 있으면 그 학생의 수업도 함께 옮기고 알린다. */
+app.put("/api/teacher/events/:id", teacher, async (c) => {
+  const b = await body(c);
+  const event = eventOf(b);
+  const before = await myEvent(c);
+  // capacity를 보내지 않는 예전 화면에서 고쳐도 신청 설정이 사라지지 않게 한다.
+  const off = b.isOff === undefined ? before.is_off : b.isOff === true ? 1 : 0;
+  const lesson = b.capacity === undefined && !off ? ([before.capacity, before.pool_id, before.lesson_type] as const) : await classOf(c, b);
+  const eventId = c.req.param("id");
+  const db = c.env.DB;
+  const [, date, , time] = event;
+  const [capacity, poolId, type] = lesson;
+  const start = startOf(date, time);
+  const moved = `where event_id = ? and exists (select 1 from teacher_events where id = event_id and capacity is ?)`;
+  const [{ meta }] = await db.batch([
+    db
+      .prepare(
+        `update teacher_events as e set title = ?, start_date = ?, end_date = ?, start_time = ?, memo = ?, capacity = ?, pool_id = ?, lesson_type = ?, is_off = ?
+         where id = ? and teacher_id = ? and ${TAKEN} <= ?`,
+      )
+      .bind(...event, ...lesson, off, eventId, c.get("userId"), capacity ?? 0),
+    ...(capacity
+      ? [
+          db
+            .prepare(`update lessons set lesson_date = ?, start_time = ?, pool_id = ?, lesson_type = ? ${moved}`)
+            .bind(date, time, poolId, type, eventId, capacity),
+          db
+            .prepare(`update schedule_requests set requested_date = ?, requested_start_time = ?, pool_id = ?, lesson_type = ?,
+                 due_at = min(due_at, ?), remind_at = min(remind_at, ?) ${moved}`)
+            // 수업을 앞당기면 입금 기한도 새 시작 시각을 넘지 않게 한다.
+            .bind(date, time, poolId, type, new Date(start).toISOString(), new Date(start - HOUR).toISOString(), eventId, capacity),
+        ]
+      : []),
+  ]);
+  if (!meta.changes) {
+    throw new HttpError(409, capacity ? "이미 신청한 학생보다 적은 인원으로는 바꿀 수 없어요." : "신청한 학생이 있어서 최대 인원을 비울 수 없어요.");
+  }
+  if (before.start_date !== date || before.start_time !== time) {
+    const to = await attendees(c);
+    c.executionCtx.waitUntil(
+      Promise.all(
+        to.map((student) =>
+          notify(c.env, student, { title: "수업 시간이 바뀌었어요 🗓️", body: `${event[0]} 수업의 새 시간: ${date} ${time ?? "시간 협의"}`, url: "/timetable" }),
+        ),
+      ),
+    );
+  }
+  return c.json({ ok: true });
+});
+
+/** 정원이 차지 않아도 신청을 그만 받거나, 다시 받는다. */
+app.put("/api/teacher/events/:id/closed", teacher, async (c) => {
+  const { closed } = await body(c);
+  if (typeof closed !== "boolean") throw new HttpError(400, "잘못된 요청이에요.");
+  const { meta } = await c.env.DB.prepare("update teacher_events set closed_at = ? where id = ? and teacher_id = ? and capacity is not null")
+    .bind(closed ? now() : null, c.req.param("id"), c.get("userId"))
+    .run();
+  if (!meta.changes) throw new HttpError(404, "없는 수업이에요.");
+  return c.json({ ok: true });
+});
+
+/** 신청한 학생이 있으면 그 수업도 취소하고 알린다. */
 app.delete("/api/teacher/events/:id", teacher, async (c) => {
-  await c.env.DB.prepare("delete from teacher_events where id = ? and teacher_id = ?").bind(c.req.param("id"), c.get("userId")).run();
+  const e = await myEvent(c);
+  const to = await attendees(c);
+  const eventId = c.req.param("id");
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare("update lessons set status = 'cancelled' where event_id = ?").bind(eventId),
+    db
+      .prepare(
+        "update schedule_requests set status = 'rejected', rejected_at = ?1, cancelled_at = ?1 where event_id = ?2 and status = 'approved'",
+      )
+      .bind(now(), eventId),
+    db.prepare("delete from teacher_events where id = ? and teacher_id = ?").bind(eventId, c.get("userId")),
+  ]);
+  c.executionCtx.waitUntil(
+    Promise.all(
+      to.map((student) =>
+        notify(c.env, student, { title: "수업이 취소됐어요", body: `${e.start_date} ${e.start_time ?? ""} ${e.title} 수업이 취소됐어요.`, url: "/timetable" }),
+      ),
+    ),
+  );
   return c.json({ ok: true });
 });
 
@@ -1194,7 +1879,7 @@ app.post("/api/admin/reset", admin, async (c) => {
   const { as } = await body(c);
   if (as !== "teacher" && as !== "student") throw new HttpError(400, "지울 기록을 선택해 주세요.");
   await c.env.DB.batch(
-    ["lessons", "schedule_requests", "student_tasks", "teacher_students", "teacher_requests"].map((table) =>
+    ["lessons", "schedule_requests", "student_tasks", "teacher_students", "teacher_requests", "tuitions"].map((table) =>
       c.env.DB.prepare(`delete from ${table} where ${RESET[as]} = ?`).bind(c.get("userId")),
     ),
   );
@@ -1258,4 +1943,58 @@ app.put("/api/push-token", signedIn, async (c) => {
   return c.json({ ok: true });
 });
 
-export default app satisfies ExportedHandler<Env>;
+type Waiting = Mine & { id: string; due_at: string; student_name: string | null };
+
+/** 1분마다: 입금했다는 말 없이 기한이 지난 신청을 취소해 자리를 비우고, 마감이 가까운 학생에게 한 번 알린다. */
+async function checkDue(env: Env) {
+  const at = now();
+  const db = env.DB;
+  // 한 묶음(트랜잭션)이라 취소와 자리 비우기가 함께 된다. 알릴 시각은 먼저 비워서 두 번 알리지 않는다.
+  const [cancelled, , soon] = await db.batch<Waiting>([
+    db
+      .prepare(
+        `update schedule_requests set status = 'rejected', rejected_at = ?1, cancelled_at = ?1
+         where status = 'approved' and stage = 'payment' and sent_at is null and due_at <= ?1
+         returning *, (select name from profiles where id = student_id) as student_name`,
+      )
+      .bind(at),
+    db
+      .prepare(
+        `update lessons set status = 'cancelled' where status = 'scheduled' and schedule_request_id in
+           (select id from schedule_requests where status = 'rejected' and stage = 'payment' and sent_at is null and cancelled_at = ?)`,
+      )
+      .bind(at),
+    db
+      .prepare(
+        `update schedule_requests set remind_at = null
+         where status = 'approved' and stage = 'payment' and sent_at is null and due_at > ?1 and remind_at <= ?1 returning *`,
+      )
+      .bind(at),
+  ]);
+  await Promise.allSettled([
+    ...cancelled.results.flatMap((r) => [
+      notify(env, r.student_id, {
+        title: "입금 기한이 지나 취소됐어요",
+        body: `${r.requested_date} 수업 · 다시 신청할 수 있어요. 이미 입금했다면 선생님께 알려 주세요.`,
+        url: requestUrl(r.id, "student"),
+      }),
+      notify(env, r.teacher_id, {
+        title: "입금 기한이 지나 자동 취소됐어요",
+        body: `${r.student_name ?? "이름 없음"}님 · ${r.requested_date} 수업의 자리가 비었어요.`,
+        url: requestUrl(r.id, "teacher"),
+      }),
+    ]),
+    ...soon.results.map((r) =>
+      notify(env, r.student_id, {
+        title: "입금 마감이 다가와요 ⏰",
+        body: `${r.requested_date} 수업 · ${dueText(r.due_at)}까지 입금하고 '입금했어요'를 눌러 주세요. 지나면 자동으로 취소돼요.`,
+        url: requestUrl(r.id, "student"),
+      }),
+    ),
+  ]);
+}
+
+export default {
+  fetch: app.fetch,
+  scheduled: (_event, env) => checkDue(env),
+} satisfies ExportedHandler<Env>;

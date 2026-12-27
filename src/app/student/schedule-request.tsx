@@ -1,926 +1,389 @@
-import { P } from "@/constants/palette";
-import { Alert } from "@/lib/alert";
-import { WebDateInput } from "@/components/web-date-input";
-import { api, isSignedOut, messageOf } from "@/lib/api";
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
-import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+	DateRequestForm,
+	type Blocked,
+	type TeacherPool,
+} from '@/components/date-request-form';
+import { P } from '@/constants/palette';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { Alert } from '@/lib/alert';
+import { api, getMe, isSignedOut, messageOf } from '@/lib/api';
+import { dayName, lessonType } from '@/lib/lesson';
+import { goBack } from '@/lib/navigation';
+import { dateTime, won } from '@/lib/request';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import {
+	ActivityIndicator,
+	Pressable,
+	ScrollView,
+	StyleSheet,
+	Text,
+	TextInput,
+	View,
+} from 'react-native';
 
-type Pool = {
-  id: string;
-  area: string;
-  city: string | null;
-  name: string;
-  max_depth: number | null;
+/** 자리가 남아 지금 신청할 수 있는 수업 */
+type OpenClass = {
+	id: string;
+	title: string;
+	start_date: string;
+	end_date: string;
+	start_time: string | null;
+	memo: string | null;
+	pool_name: string;
+	lesson_type: string;
+	capacity: number;
+	taken: number;
+	/** 풀장 입장료. 정하지 않았으면 null */
+	fee: number | null;
+	/** 지금 신청하면 이때까지 입금해야 한다 */
+	due_at: string;
 };
 
-type TeacherPool = Pool & {
-  pool_id: string;
-  is_main: boolean;
-  can_freediving: boolean;
-  can_mermaid: boolean;
-  can_scuba: boolean;
+type Options = {
+	teacher: { id: string; name: string | null } | null;
+	pools: TeacherPool[];
+	classes: OpenClass[];
+	blocked: Blocked[];
+	/** 한국 날짜 */
+	today: string;
 };
 
-type ScheduleOptions = {
-  teacher: { id: string; name: string | null } | null;
-  pools: TeacherPool[];
-};
-
-type LessonType = "freediving" | "mermaid" | "scuba";
-
-const LESSON_OPTIONS: {
-  value: LessonType;
-  label: string;
-  emoji: string;
-}[] = [
-  {
-    value: "freediving",
-    label: "프리다이빙",
-    emoji: "🤿",
-  },
-  {
-    value: "mermaid",
-    label: "머메이드",
-    emoji: "🧜‍♀️",
-  },
-  {
-    value: "scuba",
-    label: "스쿠버",
-    emoji: "🫧",
-  },
-];
-
-function toDateText(date: Date): string {
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function isValidDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-
-  return (
-    date.getFullYear() === year &&
-    date.getMonth() === month - 1 &&
-    date.getDate() === day
-  );
-}
-
-export default function StudentScheduleRequestPage() {
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-
-  const [pageError, setPageError] = useState<string | null>(null);
-
-  const [teacherId, setTeacherId] = useState("");
-  const [teacherName, setTeacherName] = useState("선생님");
-
-  const [teacherPools, setTeacherPools] = useState<TeacherPool[]>([]);
-
-  const [selectedPoolId, setSelectedPoolId] = useState("");
-  const [selectedLessonType, setSelectedLessonType] =
-    useState<LessonType>("freediving");
-
-  const [lessonDate, setLessonDate] = useState("");
-  const [selectedDate, setSelectedDate] = useState(new Date());
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [memo, setMemo] = useState("");
-
-  useEffect(() => {
-    void loadScheduleRequestPage();
-  }, []);
-
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-
-    router.replace("/student");
-  };
-
-  const handleDateChange = (event: DateTimePickerEvent, date?: Date) => {
-    if (Platform.OS === "android") {
-      setShowDatePicker(false);
-    }
-
-    if (!date || event.type === "dismissed") {
-      return;
-    }
-
-    setSelectedDate(date);
-
-    setLessonDate(toDateText(date));
-  };
-
-  const loadScheduleRequestPage = async () => {
-    try {
-      setLoading(true);
-      setPageError(null);
-
-      setTeacherId("");
-      setTeacherName("선생님");
-      setTeacherPools([]);
-      setSelectedPoolId("");
-
-      const { teacher, pools } =
-        await api<ScheduleOptions>("/student/schedule");
-
-      if (!teacher) {
-        setPageError("현재 학생에게 등록된 선생님을 찾지 못했어요.");
-        return;
-      }
-
-      setTeacherId(teacher.id);
-      setTeacherName(teacher.name ?? "선생님");
-      setTeacherPools(pools);
-
-      const defaultPool =
-        pools.find((item) => item.is_main) ?? pools[0];
-
-      if (!defaultPool) {
-        return;
-      }
-
-      setSelectedPoolId(defaultPool.pool_id);
-
-      if (defaultPool.can_freediving) {
-        setSelectedLessonType("freediving");
-      } else if (defaultPool.can_mermaid) {
-        setSelectedLessonType("mermaid");
-      } else if (defaultPool.can_scuba) {
-        setSelectedLessonType("scuba");
-      }
-    } catch (error) {
-      if (isSignedOut(error)) {
-        router.replace("/auth/login");
-        return;
-      }
-
-      setPageError(messageOf(error));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const selectedTeacherPool = useMemo(() => {
-    return teacherPools.find((item) => item.pool_id === selectedPoolId);
-  }, [teacherPools, selectedPoolId]);
-
-  const availableLessonOptions = useMemo(() => {
-    if (!selectedTeacherPool) {
-      return [];
-    }
-
-    return LESSON_OPTIONS.filter((option) => {
-      switch (option.value) {
-        case "freediving":
-          return selectedTeacherPool.can_freediving;
-
-        case "mermaid":
-          return selectedTeacherPool.can_mermaid;
-
-        case "scuba":
-          return selectedTeacherPool.can_scuba;
-
-        default:
-          return false;
-      }
-    });
-  }, [selectedTeacherPool]);
-
-  useEffect(() => {
-    if (availableLessonOptions.length === 0) {
-      return;
-    }
-
-    const currentTypeIsAvailable = availableLessonOptions.some(
-      (option) => option.value === selectedLessonType
-    );
-
-    if (!currentTypeIsAvailable) {
-      setSelectedLessonType(availableLessonOptions[0].value);
-    }
-  }, [availableLessonOptions, selectedLessonType]);
-
-  const handleSelectPool = (poolId: string) => {
-    if (poolId === selectedPoolId) {
-      return;
-    }
-
-    setSelectedPoolId(poolId);
-  };
-
-  const submitScheduleRequest = async () => {
-    if (submitting) {
-      return;
-    }
-
-    if (!teacherId) {
-      Alert.alert("선생님 정보 없음", "등록된 선생님 정보를 찾지 못했어요.");
-      return;
-    }
-
-    if (!selectedPoolId) {
-      Alert.alert("풀장 선택", "수업받을 풀장을 선택해 주세요.");
-      return;
-    }
-
-    if (availableLessonOptions.length === 0) {
-      Alert.alert(
-        "수업 종류 없음",
-        "선택한 풀장에서 가능한 수업 종류가 없어요."
-      );
-      return;
-    }
-
-    const trimmedDate = lessonDate.trim();
-
-    if (!trimmedDate) {
-      Alert.alert("날짜 입력", "희망 날짜를 입력해 주세요.");
-      return;
-    }
-
-    if (!isValidDate(trimmedDate)) {
-      Alert.alert("날짜 확인", "날짜를 YYYY-MM-DD 형식으로 입력해 주세요.");
-      return;
-    }
-
-    // 웹 날짜 입력창은 min보다 이른 날짜도 직접 입력할 수 있다.
-    if (trimmedDate < toDateText(new Date())) {
-      Alert.alert("날짜 확인", "오늘 이후의 날짜를 선택해 주세요.");
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-
-      const { pushed } = await api<{ pushed: boolean }>("/schedule-requests", {
-        body: {
-          poolId: selectedPoolId,
-          lessonType: selectedLessonType,
-          date: trimmedDate,
-          memo,
-        },
-      });
-
-      Alert.alert(
-        "일정 요청이 완료되었어요 📅",
-        pushed
-          ? `${teacherName} 선생님께 알림을 보냈어요.\n\n선생님이 일정 요청을 확인하고 승인할 때까지 기다려 주세요.\n\n알림을 켜 두면 승인 또는 거절 결과도 알려드려요.`
-          : `${teacherName} 선생님께 일정 요청이 정상적으로 등록되었어요.\n\n선생님이 알림을 켜지 않아 바로 알리지는 못했지만, 선생님 홈의 일정 요청 목록에서 확인할 수 있어요.\n\n선생님이 요청을 확인할 때까지 기다려 주세요.`,
-        [
-          {
-            text: "확인",
-            onPress: () => {
-              router.replace("/student");
-            },
-          },
-        ]
-      );
-    } catch (error) {
-      if (isSignedOut(error)) {
-        router.replace("/auth/login");
-        return;
-      }
-
-      Alert.alert("일정 요청 실패", messageOf(error));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const submitDisabled =
-    submitting ||
-    !teacherId ||
-    !selectedPoolId ||
-    !lessonDate.trim() ||
-    availableLessonOptions.length === 0;
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={P.teal} />
-
-        <Text style={styles.loadingText}>일정 요청 정보를 불러오는 중...</Text>
-      </View>
-    );
-  }
-
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Pressable style={styles.backButton} onPress={handleBack}>
-        <Text style={styles.backText}>← 뒤로</Text>
-      </Pressable>
-
-      <Text style={styles.emoji}>📅</Text>
-      <Text style={styles.title}>일정 요청</Text>
-
-      <Text style={styles.description}>
-        {teacherName} 선생님께 원하는 풀장과 날짜를 요청해 주세요.
-      </Text>
-
-      {pageError ? (
-        <View style={styles.errorCard}>
-          <Text style={styles.emptyEmoji}>⚠️</Text>
-
-          <Text style={styles.errorTitle}>정보를 불러오지 못했어요</Text>
-
-          <Text style={styles.errorDescription}>{pageError}</Text>
-
-          <Pressable
-            style={styles.retryButton}
-            onPress={() => void loadScheduleRequestPage()}
-          >
-            <Text style={styles.retryButtonText}>다시 불러오기</Text>
-          </Pressable>
-        </View>
-      ) : teacherPools.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyEmoji}>🏊‍♀️</Text>
-
-          <Text style={styles.emptyTitle}>등록된 활동 풀장이 없어요</Text>
-
-          <Text style={styles.emptyDescription}>
-            {teacherName}이 등록한 활동 풀장을 찾지 못했어요.
-          </Text>
-
-          <Pressable
-            style={styles.retryButton}
-            onPress={() => void loadScheduleRequestPage()}
-          >
-            <Text style={styles.retryButtonText}>다시 불러오기</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <>
-          <View style={styles.teacherCard}>
-            <View style={styles.teacherIcon}>
-              <Text style={styles.teacherIconText}>👩‍🏫</Text>
-            </View>
-
-            <View style={styles.teacherInfo}>
-              <Text style={styles.teacherLabel}>일정을 요청할 선생님</Text>
-
-              <Text style={styles.teacherName}>{teacherName}</Text>
-            </View>
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>1. 수업 풀장 선택</Text>
-
-            <Text style={styles.sectionDescription}>
-              선생님이 등록한 활동 풀장만 표시돼요.
-            </Text>
-
-            {teacherPools.map((item) => {
-              const isSelected = selectedPoolId === item.pool_id;
-
-              return (
-                <Pressable
-                  key={item.id}
-                  style={[
-                    styles.poolCard,
-                    isSelected && styles.poolCardSelected,
-                  ]}
-                  onPress={() => handleSelectPool(item.pool_id)}
-                >
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      isSelected && styles.radioOuterSelected,
-                    ]}
-                  >
-                    {isSelected ? <View style={styles.radioInner} /> : null}
-                  </View>
-
-                  <View style={styles.poolInfo}>
-                    <View style={styles.poolTitleRow}>
-                      <Text style={styles.poolName}>{item.name}</Text>
-
-                      {item.is_main ? (
-                        <View style={styles.mainBadge}>
-                          <Text style={styles.mainBadgeText}>대표</Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    <Text style={styles.poolMeta}>
-                      {item.area}
-                      {item.city ? ` · ${item.city}` : ""}
-                      {" · 수심 "}
-                      {item.max_depth ? `${item.max_depth}m` : "-"}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>2. 수업 종류 선택</Text>
-
-            {availableLessonOptions.length > 0 ? (
-              <View style={styles.lessonGrid}>
-                {availableLessonOptions.map((option) => {
-                  const isSelected = selectedLessonType === option.value;
-
-                  return (
-                    <Pressable
-                      key={option.value}
-                      style={[
-                        styles.lessonButton,
-                        isSelected && styles.lessonButtonSelected,
-                      ]}
-                      onPress={() => setSelectedLessonType(option.value)}
-                    >
-                      <Text style={styles.lessonEmoji}>{option.emoji}</Text>
-
-                      <Text
-                        style={[
-                          styles.lessonText,
-                          isSelected && styles.lessonTextSelected,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : (
-              <View style={styles.noticeCard}>
-                <Text style={styles.noticeText}>
-                  선택한 풀장에서 가능한 수업 종류가 설정되지 않았어요.
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>3. 수업 날짜</Text>
-
-            {Platform.OS === "web" ? (
-              <WebDateInput
-                value={lessonDate}
-                min={toDateText(new Date())}
-                onChange={setLessonDate}
-              />
-            ) : (
-              <Pressable
-                style={styles.selectBox}
-                onPress={() => setShowDatePicker(true)}
-              >
-                <Text style={styles.selectText}>
-                  {selectedDate.toLocaleDateString("ko-KR", {
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                    weekday: "short",
-                  })}
-                </Text>
-
-                <Text style={styles.calendarIcon}>📅</Text>
-              </Pressable>
-            )}
-
-            {showDatePicker && (
-              <DateTimePicker
-                value={selectedDate}
-                mode="date"
-                display={Platform.OS === "ios" ? "spinner" : "default"}
-                minimumDate={new Date()}
-                onChange={handleDateChange}
-                locale="ko-KR"
-              />
-            )}
-
-            {Platform.OS === "ios" && showDatePicker && (
-              <Pressable
-                style={styles.dateConfirmButton}
-                onPress={() => setShowDatePicker(false)}
-              >
-                <Text style={styles.dateConfirmText}>선택 완료</Text>
-              </Pressable>
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>4. 전달할 내용</Text>
-
-            <TextInput
-              value={memo}
-              onChangeText={setMemo}
-              placeholder="희망 시간과 전달할 내용을 적어 주세요. 예: 오전 10시쯤"
-              placeholderTextColor={P.placeholder}
-              style={[styles.input, styles.memoInput]}
-              multiline
-              textAlignVertical="top"
-              maxLength={500}
-            />
-
-            <Text style={styles.memoCount}>{memo.length}/500</Text>
-          </View>
-
-          <Pressable
-            style={[
-              styles.submitButton,
-              submitDisabled && styles.submitButtonDisabled,
-            ]}
-            onPress={() => void submitScheduleRequest()}
-            disabled={submitDisabled}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.submitButtonText}>
-                선생님께 일정 요청하기
-              </Text>
-            )}
-          </Pressable>
-        </>
-      )}
-    </ScrollView>
-  );
+/** 수업을 신청하려면 있어야 하는 학생 정보 */
+const INFO = [
+	{ key: 'name', label: '이름', placeholder: '이름' },
+	{ key: 'phone', label: '전화번호', placeholder: '010-0000-0000' },
+	{ key: 'footSize', label: '발 사이즈', placeholder: '예: 245' },
+] as const;
+type Info = Record<(typeof INFO)[number]['key'], string>;
+
+/** 선생님이 올린 수업을 골라 신청한다. 마땅한 수업이 없으면 다른 날짜를 요청한다. */
+export default function ScheduleRequestScreen() {
+	const { event } = useLocalSearchParams<{ event?: string }>();
+	const hydrated = useHydrated();
+	const [options, setOptions] = useState<Options | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const [picked, setPicked] = useState<string | null>(null);
+	const [asking, setAsking] = useState(false);
+	const [info, setInfo] = useState<Info | null>(null);
+	/** 처음에 비어 있던 항목만 입력받는다 */
+	const [missing, setMissing] = useState<(keyof Info)[]>([]);
+	const [busy, setBusy] = useState(false);
+
+	const load = useCallback(async () => {
+		try {
+			const [me, next] = await Promise.all([
+				getMe(),
+				api<Options>('/student/schedule'),
+			]);
+			const now = {
+				name: me.name ?? '',
+				phone: me.phone ?? '',
+				footSize: me.foot_size ?? '',
+			};
+			setInfo((typed) => typed ?? now);
+			setMissing(INFO.map(({ key }) => key).filter((key) => !now[key]));
+			setOptions(next);
+			setError(null);
+		} catch (e) {
+			if (isSignedOut(e)) router.replace('/auth/login');
+			else setError(messageOf(e));
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!hydrated) return;
+		if (event) setPicked(event);
+		void load();
+	}, [hydrated, event, load]);
+
+	// 입금 기한은 지금부터 세므로, 수업을 골라 둔 동안 1분마다 새로 받는다.
+	useEffect(() => {
+		if (!picked) return;
+		const refresh = () =>
+			void api<Options>('/student/schedule').then(setOptions, () => {});
+		refresh();
+		const timer = setInterval(refresh, 60_000);
+		return () => clearInterval(timer);
+	}, [picked]);
+
+	const prepare = async () => {
+		if (!info || !missing.length) return true;
+		const empty = INFO.find(({ key }) => missing.includes(key) && !info[key].trim());
+		if (empty) {
+			Alert.alert('학생 정보 확인', `${empty.label}을(를) 입력해 주세요.`);
+			return false;
+		}
+		await api('/profile', { method: 'PUT', body: info });
+		setMissing([]);
+		return true;
+	};
+
+	const apply = async () => {
+		if (busy) return;
+		setBusy(true);
+		try {
+			if (await prepare()) {
+				const { id } = await api<{ id: string }>(`/events/${picked}/request`, {
+					body: {
+						dueAt: options?.classes.find((item) => item.id === picked)?.due_at,
+					},
+				});
+				router.replace(`/request?id=${id}&as=student`);
+				return;
+			}
+		} catch (e) {
+			Alert.alert('신청하지 못했어요', messageOf(e));
+			await load(); // 그 사이 자리가 찼을 수 있다.
+		}
+		setBusy(false);
+	};
+
+	const infoCard =
+		info && missing.length ? (
+			<View style={styles.info}>
+				<Text style={styles.infoTitle}>신청에 필요한 정보를 적어 주세요</Text>
+				{INFO.filter(({ key }) => missing.includes(key)).map(
+					({ key, label, placeholder }) => (
+						<View key={key}>
+							<Text style={styles.label}>{label}</Text>
+							<TextInput
+								aria-label={label}
+								style={styles.input}
+								placeholder={placeholder}
+								placeholderTextColor={P.placeholder}
+								inputMode={key === 'phone' ? 'tel' : 'text'}
+								maxLength={key === 'footSize' ? 20 : 40}
+								value={info[key]}
+								onChangeText={(text) => setInfo({ ...info, [key]: text })}
+							/>
+						</View>
+					),
+				)}
+			</View>
+		) : null;
+
+	return (
+		<ScrollView
+			style={styles.container}
+			contentContainerStyle={styles.content}
+			keyboardShouldPersistTaps="handled">
+			<Pressable role="button" style={styles.back} onPress={() => goBack('/student')}>
+				<Text style={styles.backText}>← 뒤로</Text>
+			</Pressable>
+			<Text role="heading" style={styles.heading}>
+				수업 신청
+			</Text>
+
+			{error ? (
+				<View style={styles.card}>
+					<Text style={styles.text}>{error}</Text>
+					<Pressable role="button" onPress={() => void load()}>
+						<Text style={styles.link}>다시 불러오기</Text>
+					</Pressable>
+				</View>
+			) : !options ? (
+				<ActivityIndicator color={P.teal} />
+			) : !options.teacher ? (
+				<View style={styles.card}>
+					<Text style={styles.text}>
+						선생님이 등록 요청을 수락하면 수업을 신청할 수 있어요.
+					</Text>
+				</View>
+			) : (
+				<>
+					<Text style={styles.desc}>
+						{options.teacher.name ?? '선생님'} 선생님이 올린 수업이에요. 신청하면
+						바로 자리가 잡혀요. 기한 안에 입금하지 않으면 자동으로 취소돼요.
+					</Text>
+
+					{options.classes.length ? null : (
+						<View style={styles.card}>
+							<Text style={styles.text}>
+								지금 신청할 수 있는 수업이 없어요. 새 수업이 올라오면 여기에 보여요.
+							</Text>
+						</View>
+					)}
+
+					{options.classes.map((item) => {
+						const on = item.id === picked;
+						return (
+							<View key={item.id} style={[styles.card, on && styles.cardOn]}>
+								<Pressable
+									role="button"
+									aria-expanded={on}
+									aria-label={`${dayName(item.start_date)} ${item.start_time ?? ''} ${item.title}`}
+									onPress={() => {
+										setPicked(on ? null : item.id);
+										setAsking(false);
+									}}>
+									<View style={styles.row}>
+										<Text style={styles.when}>
+											{dayName(item.start_date)}
+											{item.end_date !== item.start_date
+												? ` ~ ${dayName(item.end_date)}`
+												: ''}{' '}
+											· {item.start_time ?? '시간 협의'}
+										</Text>
+										<Text style={styles.seats}>
+											{item.capacity - item.taken}자리 남음
+										</Text>
+									</View>
+									<Text style={styles.title}>{item.title}</Text>
+									<Text style={styles.text}>
+										{[
+											item.pool_name,
+											lessonType(item.lesson_type),
+											item.fee !== null && `입장료 ${won(item.fee)}`,
+										]
+											.filter(Boolean)
+											.join(' · ')}
+									</Text>
+									{item.memo ? <Text style={styles.text}>{item.memo}</Text> : null}
+								</Pressable>
+								{on ? (
+									<>
+										{infoCard}
+										<View style={styles.due}>
+											<Text style={styles.dueText}>
+												⏰ 입금 기한: {dateTime(item.due_at)}
+											</Text>
+											<Text style={styles.text}>
+												지금 신청하면 이때까지 입금하고 ‘입금했어요’를 눌러야 해요.
+											</Text>
+										</View>
+										<Pressable
+											role="button"
+											style={[styles.button, busy && styles.busy]}
+											disabled={busy}
+											onPress={() => void apply()}>
+											<Text style={styles.buttonText}>
+												{busy ? '신청 중...' : '이 수업 신청하기'}
+											</Text>
+										</Pressable>
+									</>
+								) : null}
+							</View>
+						);
+					})}
+
+					{asking && options.pools.length ? (
+						<>
+							{infoCard}
+							<DateRequestForm
+								pools={options.pools}
+								blocked={options.blocked}
+								today={options.today}
+								prepare={prepare}
+								onSent={() => router.replace('/student')}
+							/>
+						</>
+					) : options.pools.length ? (
+						<Pressable
+							role="button"
+							style={styles.ask}
+							onPress={() => {
+								setAsking(true);
+								setPicked(null);
+							}}>
+							<Text style={styles.askText}>
+								맞는 수업이 없나요? 원하는 날짜 요청하기
+							</Text>
+						</Pressable>
+					) : null}
+				</>
+			)}
+		</ScrollView>
+	);
 }
 
 const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    backgroundColor: P.mist,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  container: {
-    flex: 1,
-    backgroundColor: P.mist,
-  },
-  content: {
-    paddingHorizontal: 24,
-    paddingTop: 64,
-    paddingBottom: 48,
-  },
-  flex: {
-    flex: 1,
-  },
-  loadingText: {
-    marginTop: 12,
-    color: P.muted,
-    fontWeight: "500",
-  },
-  backButton: {
-    alignSelf: "flex-start",
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
-    marginBottom: 18,
-    borderWidth: 1,
-    borderColor: P.line,
-  },
-  backText: {
-    color: P.ink,
-    fontWeight: "600",
-  },
-  emoji: {
-    fontSize: 48,
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 30,
-    fontWeight: "700",
-    color: P.ink,
-    textAlign: "center",
-  },
-  description: {
-    marginTop: 8,
-    marginBottom: 22,
-    fontSize: 15,
-    lineHeight: 22,
-    color: P.muted,
-    fontWeight: "400",
-    textAlign: "center",
-  },
-  teacherCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: P.line,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  teacherIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: P.tint,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  teacherIconText: {
-    fontSize: 25,
-  },
-  teacherInfo: {
-    flex: 1,
-  },
-  teacherLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: P.muted,
-  },
-  teacherName: {
-    marginTop: 3,
-    fontSize: 17,
-    fontWeight: "700",
-    color: P.ink,
-  },
-  section: {
-    marginBottom: 28,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: P.ink,
-    marginBottom: 7,
-  },
-  sectionDescription: {
-    fontSize: 13,
-    fontWeight: "500",
-    color: P.muted,
-    marginBottom: 12,
-  },
-  poolCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: P.line,
-    padding: 15,
-    marginBottom: 10,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  poolCardSelected: {
-    backgroundColor: P.mist,
-    borderColor: P.teal,
-    borderWidth: 2,
-  },
-  radioOuter: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: P.line,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 12,
-  },
-  radioOuterSelected: {
-    borderColor: P.teal,
-  },
-  radioInner: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    backgroundColor: P.teal,
-  },
-  poolInfo: {
-    flex: 1,
-  },
-  poolTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  poolName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: P.ink,
-    flexShrink: 1,
-  },
-  poolMeta: {
-    marginTop: 5,
-    fontSize: 13,
-    fontWeight: "500",
-    color: P.muted,
-  },
-  mainBadge: {
-    backgroundColor: P.teal,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  mainBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  lessonGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  lessonButton: {
-    minWidth: 104,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: P.line,
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  lessonButtonSelected: {
-    backgroundColor: P.teal,
-    borderColor: P.teal,
-  },
-  lessonEmoji: {
-    fontSize: 24,
-    marginBottom: 5,
-  },
-  lessonText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: P.ink,
-  },
-  lessonTextSelected: {
-    color: "#FFFFFF",
-  },
-  noticeCard: {
-    backgroundColor: "#FFF9E9",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#FFE7A8",
-    padding: 16,
-  },
-  noticeText: {
-    fontSize: 13,
-    lineHeight: 19,
-    fontWeight: "500",
-    color: "#806522",
-  },
-  input: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: P.line,
-    paddingHorizontal: 15,
-    paddingVertical: Platform.OS === "web" ? 14 : 13,
-    fontSize: 15,
-    fontWeight: "500",
-    color: P.ink,
-  },
-  inputHelp: {
-    marginTop: 6,
-    fontSize: 11,
-    fontWeight: "500",
-    color: P.muted,
-  },
-  memoInput: {
-    minHeight: 120,
-    paddingTop: 14,
-  },
-  memoCount: {
-    marginTop: 6,
-    fontSize: 11,
-    fontWeight: "500",
-    color: P.muted,
-    textAlign: "right",
-  },
-  submitButton: {
-    minHeight: 56,
-    backgroundColor: P.teal,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 18,
-  },
-  submitButtonDisabled: {
-    opacity: 0.45,
-  },
-  submitButtonText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  emptyCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 26,
-    borderWidth: 1,
-    borderColor: P.line,
-    alignItems: "center",
-  },
-  errorCard: {
-    backgroundColor: "#FFF8F8",
-    borderRadius: 20,
-    padding: 26,
-    borderWidth: 1,
-    borderColor: "#FFD4D4",
-    alignItems: "center",
-  },
-  emptyEmoji: {
-    fontSize: 42,
-    marginBottom: 10,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: P.ink,
-    textAlign: "center",
-  },
-  errorTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#B94747",
-    textAlign: "center",
-  },
-  emptyDescription: {
-    marginTop: 8,
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: "500",
-    color: P.muted,
-    textAlign: "center",
-  },
-  errorDescription: {
-    marginTop: 8,
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: "500",
-    color: "#9B6666",
-    textAlign: "center",
-  },
-  retryButton: {
-    marginTop: 18,
-    backgroundColor: P.tint,
-    borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-  },
-  retryButtonText: {
-    color: P.teal,
-    fontWeight: "700",
-  },
-  selectBox: {
-    minHeight: 56,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: P.line,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  selectText: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: P.ink,
-  },
-  calendarIcon: {
-    fontSize: 20,
-  },
-  dateConfirmButton: {
-    height: 48,
-    marginTop: 8,
-    borderRadius: 12,
-    backgroundColor: P.teal,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dateConfirmText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "700",
-  },
+	container: { flex: 1, backgroundColor: P.mist },
+	content: { padding: 24, paddingTop: 64, paddingBottom: 48 },
+	back: {
+		alignSelf: 'flex-start',
+		paddingHorizontal: 14,
+		paddingVertical: 9,
+		marginBottom: 18,
+		borderRadius: 12,
+		borderWidth: 1,
+		borderColor: P.line,
+		backgroundColor: '#FFFFFF',
+	},
+	backText: { fontWeight: '600', color: P.ink },
+	heading: { fontSize: 30, fontWeight: '700', color: P.ink },
+	desc: {
+		marginTop: 8,
+		marginBottom: 16,
+		fontSize: 15,
+		lineHeight: 22,
+		color: P.muted,
+	},
+	card: {
+		padding: 16,
+		marginBottom: 10,
+		borderRadius: 14,
+		borderWidth: 1,
+		borderColor: P.line,
+		backgroundColor: '#FFFFFF',
+	},
+	cardOn: { borderColor: P.teal },
+	row: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 8,
+	},
+	when: { flexShrink: 1, fontSize: 14, fontWeight: '700', color: P.teal },
+	seats: {
+		paddingHorizontal: 10,
+		paddingVertical: 4,
+		borderRadius: 999,
+		overflow: 'hidden',
+		backgroundColor: P.tint,
+		fontSize: 12,
+		fontWeight: '700',
+		color: P.teal,
+	},
+	title: { marginTop: 6, fontSize: 16, fontWeight: '700', color: P.ink },
+	text: { marginTop: 4, fontSize: 14, lineHeight: 20, color: P.muted },
+	due: { padding: 14, marginTop: 12, borderRadius: 12, backgroundColor: P.tint },
+	dueText: { fontSize: 15, fontWeight: '700', color: P.ink },
+	info: { padding: 14, marginTop: 12, borderRadius: 12, backgroundColor: P.mist },
+	infoTitle: { fontSize: 14, fontWeight: '700', color: P.ink },
+	label: {
+		marginTop: 10,
+		marginBottom: 6,
+		fontSize: 13,
+		fontWeight: '600',
+		color: P.muted,
+	},
+	input: {
+		height: 48,
+		paddingHorizontal: 12,
+		borderRadius: 12,
+		borderWidth: 1,
+		borderColor: P.line,
+		backgroundColor: '#FFFFFF',
+		fontSize: 16,
+		color: P.ink,
+	},
+	button: {
+		minHeight: 50,
+		marginTop: 12,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: P.teal,
+	},
+	busy: { opacity: 0.6 },
+	buttonText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+	link: { paddingVertical: 10, fontSize: 14, fontWeight: '700', color: P.teal },
+	ask: { minHeight: 44, marginTop: 6, alignItems: 'center', justifyContent: 'center' },
+	askText: {
+		fontSize: 13,
+		fontWeight: '600',
+		textDecorationLine: 'underline',
+		color: P.muted,
+	},
 });

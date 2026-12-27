@@ -1,5 +1,7 @@
 import { LessonCalendar } from '@/components/lesson-calendar';
+import { ClassStatus } from '@/components/class-status';
 import { EventForm } from '@/components/event-form';
+import { PhoneLink } from '@/components/phone-link';
 import { TimetableNote } from '@/components/timetable-note';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
@@ -10,6 +12,7 @@ import {
 	timeRange,
 	type TeacherEvent,
 } from '@/lib/lesson';
+import { STAGES, type RequestRow } from '@/lib/request';
 import { goBack } from '@/lib/navigation';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -25,6 +28,11 @@ import {
 
 type Lesson = {
 	id: string;
+	/** 선생님이 열어 둔 수업을 신청한 것이면 그 일정 */
+	event_id: string | null;
+	/** 내 수업이거나 내 학생의 수업이면 그 신청과 단계 */
+	request_id: string | null;
+	stage: RequestRow['stage'] | null;
 	lesson_type: string;
 	lesson_date: string;
 	start_time: string | null;
@@ -32,11 +40,21 @@ type Lesson = {
 	pool_name: string;
 	/** 내가 듣는 수업 */
 	mine: boolean;
+	/** 자기 시간표를 보는 선생님에게만 온다 */
+	student_id: string | null;
 	/** 학생에게는 자기 수업의 이름만 온다 */
 	student_name: string | null;
+	/** 자기 시간표를 보는 선생님에게만 온다 */
+	student_phone: string | null;
 	/** 선생님을 바꾸기 전에 잡은 내 수업이면 그때 선생님 */
 	other_teacher: string | null;
 };
+
+/** 아직 확정하지 않은 수업이면 그 단계 */
+const stageOf = ({ stage }: Lesson) =>
+	stage && stage !== 'confirmed'
+		? STAGES.find((s) => s.stage === stage)?.label
+		: null;
 
 /** 시작부터 끝까지의 날짜 */
 const datesOf = ({ start_date, end_date }: TeacherEvent) => {
@@ -85,20 +103,36 @@ export default function TimetableScreen() {
 		if (hydrated) void load();
 	}, [load, hydrated]);
 
+	// 열어 둔 수업에 들어간 학생은 그 수업 안에 보여준다.
+	const inEvent = (lesson: Lesson) =>
+		!!data?.events.some(({ id }) => id === lesson.event_id);
+	const alone = (data?.lessons ?? []).filter((lesson) => !inEvent(lesson));
+
 	const days = new Map<string, { mine: boolean }[]>();
 	const mark = (date: string, mine: boolean) =>
 		days.set(date, [...(days.get(date) ?? []), { mine }]);
-	for (const lesson of data?.lessons ?? []) mark(lesson.lesson_date, lesson.mine);
+	for (const lesson of alone) mark(lesson.lesson_date, lesson.mine);
 	for (const event of data?.events ?? []) {
-		for (const date of datesOf(event)) mark(date, false);
+		for (const date of datesOf(event)) mark(date, !!event.my_request);
 	}
 
 	const today = data?.today ?? '';
 	const selected = picked ?? today;
-	const lessons = (data?.lessons ?? []).filter((l) => l.lesson_date === selected);
+	const lessons = alone.filter((l) => l.lesson_date === selected);
 	const events = (data?.events ?? []).filter(
 		(e) => e.start_date <= selected && selected <= e.end_date,
 	);
+	/** 고른 날 오는 학생. 여러 날짜리 수업이면 그 기간 내내 온다. */
+	const coming = data?.editable
+		? data.lessons
+				.filter(
+					(l) =>
+						lessons.includes(l) || events.some(({ id }) => id === l.event_id),
+				)
+				.sort((a, b) =>
+					(a.start_time ?? '99').localeCompare(b.start_time ?? '99'),
+				)
+		: [];
 	const next = [...days.keys()].filter((date) => date >= today).sort()[0];
 	const open = (date: string) => {
 		setPicked(date);
@@ -113,7 +147,12 @@ export default function TimetableScreen() {
 	};
 
 	const remove = (event: TeacherEvent) =>
-		Alert.alert('일정을 지울까요?', event.title, [
+		Alert.alert(
+			'일정을 지울까요?',
+			event.taken
+				? `${event.title}\n신청한 학생 ${event.taken}명의 수업도 취소되고, 학생에게 알려요.`
+				: event.title,
+			[
 			{ text: '취소', style: 'cancel' },
 			{
 				text: '지우기',
@@ -187,6 +226,44 @@ export default function TimetableScreen() {
 						) : null}
 					</View>
 
+					{coming.length ? (
+						<View style={styles.coming}>
+							<Text style={styles.comingTitle}>
+								👥 이날 오는 학생{' '}
+								{new Set(coming.map(({ student_id }) => student_id)).size}명
+							</Text>
+							{coming.map((lesson) => (
+								<View key={lesson.id} style={styles.student}>
+									<View style={styles.studentText}>
+										<Text style={styles.studentName}>
+											{lesson.student_name ?? '이름 없음'}
+										</Text>
+										<Text style={styles.info}>
+											{timeRange(lesson.start_time, lesson.end_time)} ·{' '}
+											{events.find(({ id }) => id === lesson.event_id)?.title ??
+												lesson.pool_name}
+											{stageOf(lesson) ? ` · ${stageOf(lesson)}` : ''}
+										</Text>
+										<Pressable
+											role="link"
+											style={styles.link}
+											onPress={() =>
+												router.push(`/request?id=${lesson.request_id}&as=teacher`)
+											}>
+											<Text style={styles.linkText}>신청 내용과 메모 ›</Text>
+										</Pressable>
+									</View>
+									{lesson.student_phone ? (
+										<PhoneLink
+											phone={lesson.student_phone}
+											name={lesson.student_name ?? '학생'}
+										/>
+									) : null}
+								</View>
+							))}
+						</View>
+					) : null}
+
 					{events.map((event) => writing === event.id ? (
 						<EventForm
 							key={event.id}
@@ -205,7 +282,7 @@ export default function TimetableScreen() {
 										event.start_time,
 									]
 										.filter(Boolean)
-										.join(' · ') || '시간 미정'}
+										.join(' · ') || (event.is_off ? '하루 종일' : '시간 미정')}
 								</Text>
 								{data.editable ? (
 									<View style={styles.actions}>
@@ -226,7 +303,23 @@ export default function TimetableScreen() {
 									</View>
 								) : null}
 							</View>
-							<Text style={styles.pool}>{event.title}</Text>
+							<Text style={styles.pool}>
+								{event.is_off ? '🚫 휴무 · ' : ''}
+								{event.title}
+							</Text>
+							<ClassStatus
+								event={event}
+								editable={data.editable}
+								past={event.start_date < today}
+								students={
+									data.editable
+										? data.lessons
+												.filter((lesson) => lesson.event_id === event.id)
+												.map(({ student_name }) => student_name ?? '이름 없음')
+										: []
+								}
+								onChanged={load}
+							/>
 							{event.memo ? <Text style={styles.info}>{event.memo}</Text> : null}
 						</View>
 					))}
@@ -252,7 +345,18 @@ export default function TimetableScreen() {
 								{lesson.other_teacher
 									? ` · ${lesson.other_teacher} 선생님`
 									: ''}
+								{stageOf(lesson) ? ` · ${stageOf(lesson)}` : ''}
 							</Text>
+							{lesson.mine && !data.editable ? (
+								<Pressable
+									role="link"
+									style={styles.link}
+									onPress={() =>
+										router.push(`/request?id=${lesson.request_id}&as=student`)
+									}>
+									<Text style={styles.linkText}>신청 내용과 메모 ›</Text>
+								</Pressable>
+							) : null}
 						</View>
 					))}
 
@@ -382,6 +486,32 @@ const styles = StyleSheet.create({
 	},
 	day: {
 		fontSize: 16,
+		fontWeight: '700',
+		color: P.ink,
+	},
+	coming: {
+		padding: 16,
+		marginBottom: 10,
+		borderRadius: 14,
+		backgroundColor: P.tint,
+	},
+	comingTitle: {
+		fontSize: 15,
+		fontWeight: '700',
+		color: P.ink,
+	},
+	student: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		gap: 10,
+		marginTop: 10,
+	},
+	studentText: {
+		flex: 1,
+	},
+	studentName: {
+		fontSize: 15,
 		fontWeight: '700',
 		color: P.ink,
 	},
