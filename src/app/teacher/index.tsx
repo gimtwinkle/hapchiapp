@@ -1,7 +1,8 @@
 import { Alert } from '@/lib/alert';
 import { registerAndSavePushToken } from '@/lib/pushNotifications';
 import { WebPushCard } from '@/components/web-push-card';
-import { api, getMe, isSignedOut, messageOf } from '@/lib/api';
+import { AdminCard } from '@/components/admin-card';
+import { api, getMe, homeOf, isSignedOut, messageOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -124,6 +125,11 @@ export default function TeacherHomePage() {
 					},
 				]);
 
+				return;
+			}
+
+			if (me.teacher_status !== 'approved') {
+				router.replace(homeOf(me));
 				return;
 			}
 
@@ -271,6 +277,7 @@ export default function TeacherHomePage() {
 			</Text>
 
 			<WebPushCard ask />
+			<AdminCard />
 
 			<View style={styles.summaryGrid}>
 				<Pressable

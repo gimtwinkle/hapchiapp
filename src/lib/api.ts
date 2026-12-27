@@ -100,7 +100,21 @@ export type Me = {
 	memo: string | null;
 	/** 웹 알림을 켤 때 쓰는 서버의 공개 키. 서버에 설정이 없으면 null */
 	push_key: string | null;
+	/** 강사 가입을 승인하는 사람 */
+	is_admin: boolean;
+	/** 학생이면 null */
+	teacher_status: 'pending' | 'approved' | 'rejected' | null;
+	instructor_agency: string | null;
+	instructor_no: string | null;
 };
+
+/** 로그인한 사람의 첫 화면. 승인 전의 강사는 기다리는 화면으로 간다. */
+export const homeOf = (me: Me) =>
+	me.role === 'student'
+		? '/student'
+		: me.teacher_status === 'approved'
+			? '/teacher'
+			: '/auth/pending';
 
 export const getMe = () => api<Me>('/me');
 

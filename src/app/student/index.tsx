@@ -1,5 +1,6 @@
 import { Alert } from "@/lib/alert";
 import { registerAndSavePushToken } from "@/lib/pushNotifications";
+import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
 import { api, getMe, isSignedOut, messageOf, type Me } from "@/lib/api";
 import { router } from "expo-router";
@@ -61,7 +62,7 @@ export default function StudentHomePage() {
       setProfile(me);
       setHome(await api<StudentHome>("/student/home"));
 
-      if (!me.name || !me.phone || !me.foot_size) {
+      if (!me.is_admin && (!me.name || !me.phone || !me.foot_size)) {
         showProfileAlert();
       }
     } catch (error) {
@@ -146,6 +147,7 @@ export default function StudentHomePage() {
       </Text>
 
       <WebPushCard ask />
+      <AdminCard />
 
       {loadError ? (
         <View style={styles.card}>

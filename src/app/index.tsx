@@ -1,5 +1,5 @@
 import { InstallCard } from '@/components/install-card';
-import { getMe, hasNoProfile } from '@/lib/api';
+import { getMe, hasNoProfile, homeOf } from '@/lib/api';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -23,9 +23,7 @@ const goAuth = (role: Role, type: 'login' | 'signup') => {
 /** 이미 로그인되어 있으면 갈 화면. 아니면 null */
 async function findHome() {
 	try {
-		const { role } = await getMe();
-
-		return role === 'teacher' ? '/teacher' : '/student';
+		return homeOf(await getMe());
 	} catch (error) {
 		return hasNoProfile(error) ? '/auth/welcome' : null;
 	}
