@@ -178,7 +178,9 @@ export default function TeacherStudentsPage() {
 							</Text>
 
 							<Text style={styles.info}>📞 {student.phone ?? '-'}</Text>
-							<Text style={styles.info}>📧 {student.email ?? '-'}</Text>
+							{student.email ? (
+								<Text style={styles.info}>📧 {student.email}</Text>
+							) : null}
 							<Text style={styles.info}>
 								🦶 발 사이즈 {student.foot_size ?? '-'}
 							</Text>

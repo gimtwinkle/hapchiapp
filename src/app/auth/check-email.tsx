@@ -1,3 +1,4 @@
+import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -9,6 +10,7 @@ export default function CheckEmailScreen() {
 		email?: string;
 	}>();
 
+	const hydrated = useHydrated();
 	const validRole: Role = role === 'teacher' ? 'teacher' : 'student';
 
 	return (
@@ -19,7 +21,7 @@ export default function CheckEmailScreen() {
 				<Text style={styles.title}>인증 메일을 보냈어요</Text>
 
 				<Text style={styles.desc}>
-					{email ? `${email}\n` : ''}
+					{hydrated && email ? `${email}\n` : ''}
 					메일함에서 인증 버튼을 누른 뒤 로그인해주세요.
 				</Text>
 

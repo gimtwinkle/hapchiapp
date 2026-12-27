@@ -57,6 +57,7 @@
     "db:migrate": "wrangler d1 migrations apply hapchiapp --remote",
     "db:seed:local": "wrangler d1 execute hapchiapp --local --file seed/courses.sql",
     "db:seed": "wrangler d1 execute hapchiapp --remote --file seed/courses.sql",
+    "db:seed:pools": "wrangler d1 execute hapchiapp --remote --file seed/pools.sql",
     "keys": "node scripts/keys.mjs",
     "lint": "expo lint"
   },

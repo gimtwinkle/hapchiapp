@@ -98,7 +98,9 @@ export default function FindTeacherPage() {
 						style={styles.teacherCard}
 						onPress={() => selectTeacher(item)}>
 						<Text style={styles.teacherName}>{item.name} 선생님</Text>
-						<Text style={styles.teacherEmail}>{item.email}</Text>
+						{item.email ? (
+							<Text style={styles.teacherEmail}>{item.email}</Text>
+						) : null}
 						<Text style={styles.selectText}>선택하기 →</Text>
 					</Pressable>
 				)}

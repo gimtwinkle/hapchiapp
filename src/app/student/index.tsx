@@ -29,7 +29,7 @@ type StudentHome = {
     id: string;
     name: string | null;
     phone: string | null;
-    email: string;
+    email: string | null;
   } | null;
   tasks: StudentTask[];
 };
@@ -185,9 +185,9 @@ export default function StudentHomePage() {
           <Text style={styles.teacherInfo}>
             📞 {teacher.phone ?? "-"}
           </Text>
-          <Text style={styles.teacherInfo}>
-            📧 {teacher.email}
-          </Text>
+          {teacher.email ? (
+            <Text style={styles.teacherInfo}>📧 {teacher.email}</Text>
+          ) : null}
 
           <Pressable
             style={styles.button}

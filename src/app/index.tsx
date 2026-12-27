@@ -1,5 +1,5 @@
 import { InstallCard } from '@/components/install-card';
-import { getMe } from '@/lib/api';
+import { getMe, hasNoProfile } from '@/lib/api';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -22,9 +22,13 @@ const goAuth = (role: Role, type: 'login' | 'signup') => {
 
 /** 이미 로그인되어 있으면 갈 화면. 아니면 null */
 async function findHome() {
-	const { role } = await getMe();
+	try {
+		const { role } = await getMe();
 
-	return role === 'teacher' ? ('/teacher' as const) : ('/student' as const);
+		return role === 'teacher' ? '/teacher' : '/student';
+	} catch (error) {
+		return hasNoProfile(error) ? '/auth/welcome' : null;
+	}
 }
 
 export default function Index() {
@@ -34,17 +38,15 @@ export default function Index() {
 	useEffect(() => {
 		let active = true;
 
-		findHome()
-			.catch(() => null)
-			.then((home) => {
-				if (!active) return;
+		void findHome().then((home) => {
+			if (!active) return;
 
-				if (home) {
-					router.replace(home);
-				} else {
-					setChecking(false);
-				}
-			});
+			if (home) {
+				router.replace(home);
+			} else {
+				setChecking(false);
+			}
+		});
 
 		return () => {
 			active = false;

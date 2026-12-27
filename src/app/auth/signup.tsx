@@ -1,8 +1,9 @@
 import { Alert } from '@/lib/alert';
+import { useProviders } from '@/hooks/use-providers';
 import { useRoleParam } from '@/hooks/use-role-param';
 import { api, messageOf } from '@/lib/api';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import {
 	ActivityIndicator,
@@ -19,6 +20,7 @@ const agencies = ['AIDA', 'PSA', 'SSI', '기타'];
 
 export default function SignupScreen() {
 	const validRole = useRoleParam();
+	const providers = useProviders();
 	const isTeacher = validRole === 'teacher';
 
 	const [name, setName] = useState('');
@@ -112,6 +114,13 @@ export default function SignupScreen() {
 			},
 		});
 	};
+
+	// 이메일로 가입할 수 없으면 로그인 화면의 카카오 버튼이 가입도 맡는다.
+	if (providers && !providers.email) {
+		return (
+			<Redirect href={{ pathname: '/auth/login', params: { role: validRole } }} />
+		);
+	}
 
 	return (
 		<ScrollView style={styles.container} contentContainerStyle={styles.content}>

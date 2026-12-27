@@ -9,8 +9,6 @@ const COLUMNS = {
 		'id code name organization course_type required_sta required_dyn required_cwt required_rescue required_tow prerequisite is_active sort_order',
 	course_tasks: 'id course_id title description target_value sort_order',
 	pools: 'id area city name max_depth',
-	pool_sessions:
-		'id pool_id session_number session_name start_time end_time day_type is_active note',
 };
 
 const [table, file] = process.argv.slice(2);

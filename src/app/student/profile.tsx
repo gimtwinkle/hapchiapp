@@ -1,3 +1,4 @@
+import { useHydrated } from '@/hooks/use-hydrated';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
 import { api, getMe, isSignedOut, messageOf } from '@/lib/api';
@@ -34,6 +35,8 @@ export default function StudentProfilePage() {
 		teacherName?: string;
 	}>();
 
+	const hydrated = useHydrated();
+
 	const [name, setName] = useState('');
 	const [phone, setPhone] = useState('');
 	const [email, setEmail] = useState('');
@@ -54,7 +57,7 @@ export default function StudentProfilePage() {
 		try {
 			const me = await getMe();
 
-			setEmail(me.email);
+			setEmail(me.email ?? '');
 			setName(me.name ?? '');
 			setPhone(me.phone ?? '');
 			setFootSize(me.foot_size ?? '');
@@ -91,10 +94,10 @@ export default function StudentProfilePage() {
 	const submitProfile = async () => {
 		if (loading) return;
 
-		if (!name || !phone || !email || !footSize || !selectedCourseId) {
+		if (!name || !phone || !footSize || !selectedCourseId) {
 			Alert.alert(
 				'필수 정보를 입력해 주세요',
-				'이름, 전화번호, 이메일, 발 사이즈, 신청 과정을 입력해 주세요.',
+				'이름, 전화번호, 발 사이즈, 신청 과정을 입력해 주세요.',
 			);
 			return;
 		}
@@ -152,7 +155,7 @@ export default function StudentProfilePage() {
 				<Text style={styles.title}>내 정보 등록</Text>
 
 				<Text style={styles.desc}>
-					{teacherName
+					{hydrated && teacherName
 						? `${teacherName} 선생님께 전달할 정보를 입력해 주세요.`
 						: '자격증 발급과 수업에 필요한 정보를 입력해 주세요.'}
 				</Text>
@@ -175,15 +178,17 @@ export default function StudentProfilePage() {
 						keyboardType="phone-pad"
 					/>
 
-					<View style={styles.field}>
-						<Text style={styles.label}>이메일</Text>
-						<TextInput
-							style={[styles.input, styles.disabledInput]}
-							value={email}
-							editable={false}
-						/>
-						<Text style={styles.helper}>회원가입한 이메일입니다.</Text>
-					</View>
+					{email ? (
+						<View style={styles.field}>
+							<Text style={styles.label}>이메일</Text>
+							<TextInput
+								style={[styles.input, styles.disabledInput]}
+								value={email}
+								editable={false}
+							/>
+							<Text style={styles.helper}>회원가입한 이메일입니다.</Text>
+						</View>
+					) : null}
 				</View>
 
 				<View style={styles.card}>
