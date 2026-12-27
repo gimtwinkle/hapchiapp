@@ -7,6 +7,7 @@ import {
   ApiError,
   getMe,
   hasNoProfile,
+  homeOf,
   messageOf,
   signIn,
 } from "@/lib/api";
@@ -55,12 +56,12 @@ export default function LoginScreen() {
 
       await signIn(email.trim(), password, validRole);
 
-      const { role } = await getMe();
+      const me = await getMe();
 
       // 푸시 등록은 권한을 묻느라 오래 걸릴 수 있고, 실패해도 로그인과는 상관없다.
       void registerAndSavePushToken();
 
-      router.replace(role === "teacher" ? "/teacher" : "/student");
+      router.replace(homeOf(me));
     } catch (error) {
       if (error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED") {
         Alert.alert(

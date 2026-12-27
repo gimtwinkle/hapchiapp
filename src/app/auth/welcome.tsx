@@ -4,6 +4,7 @@ import {
 	api,
 	getMe,
 	hasNoProfile,
+	homeOf,
 	isSignedOut,
 	messageOf,
 	signOut,
@@ -42,7 +43,7 @@ export default function WelcomeScreen() {
 
 	useEffect(() => {
 		getMe()
-			.then((me) => router.replace(me.role === 'teacher' ? '/teacher' : '/student'))
+			.then((me) => router.replace(homeOf(me)))
 			.catch((error) => {
 				if (hasNoProfile(error)) {
 					setReady(true);
@@ -80,7 +81,7 @@ export default function WelcomeScreen() {
 						: null),
 				},
 			});
-			router.replace(role === 'teacher' ? '/teacher' : '/student');
+			router.replace(homeOf(await getMe()));
 		} catch (error) {
 			Alert.alert('저장 실패', messageOf(error));
 		} finally {

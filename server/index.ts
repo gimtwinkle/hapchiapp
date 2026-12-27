@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { auth, canEmail, KAKAO_EMAIL } from "./auth";
 import type { Env } from "./env";
-import { notify } from "./notify";
+import { notify, notifyAdmins } from "./notify";
 import { canPush, fromB64, isPushService } from "./push";
 
 /**
@@ -18,13 +18,14 @@ class HttpError extends Error {
   constructor(
     public status: 400 | 401 | 403 | 404 | 409 | 503,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
 }
 
 app.onError((err, c) => {
-  if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+  if (err instanceof HttpError) return c.json({ error: err.message, code: err.code }, err.status);
   console.error(err);
   return c.json({ error: "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요." }, 500);
 });
@@ -93,16 +94,15 @@ app.get("/api/providers", (c) => c.json({ email: canEmail(c.env), kakao: !!c.env
 function newProfile(b: Body) {
   const role = b.role as Role;
   if (role !== "teacher" && role !== "student") throw new HttpError(400, "역할을 선택해 주세요.");
-  const teacher = role === "teacher";
-  return {
-    role,
-    name: required(b, "name", 40),
-    agency: teacher ? required(b, "instructorAgency", 40) : null,
-    instructorNo: teacher ? required(b, "instructorNo", 80) : null,
-  };
+  return { role, name: required(b, "name", 40), ...(role === "teacher" ? instructor(b) : { agency: null, instructorNo: null }) };
 }
 
-/** 이미 있으면 그대로 둔다. 역할은 가입한 뒤에 바꿀 수 없다. */
+const instructor = (b: Body) => ({
+  agency: required(b, "instructorAgency", 40),
+  instructorNo: required(b, "instructorNo", 80),
+});
+
+/** 이미 있으면 그대로 둔다. 강사는 관리자가 승인할 때까지 pending이다. */
 const saveProfile = (c: C, userId: string, p: ReturnType<typeof newProfile>) =>
   c.env.DB.prepare(
     `insert into profiles (id, role, name, instructor_agency, instructor_no, instructor_verification_status)
@@ -157,10 +157,13 @@ const signedIn = async (c: C, next: () => Promise<void>) => {
 
 const only = (role: Role) => async (c: C, next: () => Promise<void>) => {
   await signedIn(c, async () => {
-    const p = await c.env.DB.prepare("select role, name from profiles where id = ?")
+    const p = await c.env.DB.prepare("select role, name, instructor_verification_status as status from profiles where id = ?")
       .bind(c.get("userId"))
-      .first<{ role: Role; name: string | null }>();
+      .first<{ role: Role; name: string | null; status: string | null }>();
     if (p?.role !== role) throw new HttpError(403, role === "teacher" ? "선생님만 볼 수 있어요." : "학생만 볼 수 있어요.");
+    if (role === "teacher" && p.status !== "approved") {
+      throw new HttpError(403, "관리자가 강사로 승인하면 쓸 수 있어요.", "NOT_APPROVED");
+    }
     c.set("name", p.name ?? (role === "teacher" ? "선생님" : "학생"));
     await next();
   });
@@ -168,24 +171,64 @@ const only = (role: Role) => async (c: C, next: () => Promise<void>) => {
 const teacher = only("teacher");
 const student = only("student");
 
+const admin = async (c: C, next: () => Promise<void>) => {
+  await signedIn(c, async () => {
+    const p = await c.env.DB.prepare("select 1 from profiles where id = ? and is_admin = 1").bind(c.get("userId")).first();
+    if (!p) throw new HttpError(403, "관리자만 볼 수 있어요.");
+    await next();
+  });
+};
+
 /** 카카오로 처음 로그인한 사람이 역할과 이름을 정한다. */
 app.post("/api/profile", signedIn, async (c) => {
-  await saveProfile(c, c.get("userId"), newProfile(await body(c)));
+  const p = newProfile(await body(c));
+  const { meta } = await saveProfile(c, c.get("userId"), p);
+  if (meta.changes && p.role === "teacher") c.executionCtx.waitUntil(notifyAdmins(c.env, p));
+  return c.json({ ok: true });
+});
+
+/** 거절된 강사가 정보를 고쳐서 다시 신청한다. */
+app.post("/api/teacher-application", signedIn, async (c) => {
+  const { agency, instructorNo } = instructor(await body(c));
+  const p = await c.env.DB.prepare(
+    `update profiles set instructor_agency = ?, instructor_no = ?, instructor_verification_status = 'pending'
+     where id = ? and role = 'teacher' and instructor_verification_status = 'rejected' returning name`,
+  )
+    .bind(agency, instructorNo, c.get("userId"))
+    .first<{ name: string | null }>();
+  if (!p) throw new HttpError(409, "다시 신청할 수 있는 상태가 아니에요.");
+  c.executionCtx.waitUntil(notifyAdmins(c.env, { name: p.name, agency }));
+  return c.json({ ok: true });
+});
+
+/** 강사로 잘못 가입한 사람이 학생으로 바꾼다. 승인된 뒤에는 바꿀 수 없다. */
+app.delete("/api/teacher-application", signedIn, async (c) => {
+  const { meta } = await c.env.DB.prepare(
+    `update profiles set role = 'student', instructor_agency = null, instructor_no = null, instructor_verification_status = null
+     where id = ? and role = 'teacher' and instructor_verification_status in ('pending', 'rejected')`,
+  )
+    .bind(c.get("userId"))
+    .run();
+  if (!meta.changes) throw new HttpError(409, "학생으로 바꿀 수 있는 상태가 아니에요.");
   return c.json({ ok: true });
 });
 
 /** 화면에 보여줄 이메일. 카카오 가입자의 대신 쓰는 주소는 숨긴다. */
 const EMAIL = `case when u.email like '%${KAKAO_EMAIL}' then null else u.email end`;
 
+/** 이메일을 인증했거나 카카오로 가입한 사람 */
+const VERIFIED = `(u."emailVerified" = 1 or exists (select 1 from account a where a."userId" = u.id and a."providerId" = 'kakao'))`;
+
 app.get("/api/me", signedIn, async (c) => {
   const me = await c.env.DB.prepare(
-    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email
+    `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email,
+            p.is_admin, p.instructor_agency, p.instructor_no, p.instructor_verification_status as teacher_status
      from profiles p join "user" u on u.id = p.id where p.id = ?`,
   )
     .bind(c.get("userId"))
     .first();
   if (!me) return c.json({ error: "가입을 아직 마치지 않았어요.", code: "NO_PROFILE" }, 404);
-  return c.json({ ...me, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
+  return c.json({ ...me, is_admin: !!me.is_admin, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
 });
 
 // ---------- 학생 ----------
@@ -233,8 +276,8 @@ app.get("/api/teachers", student, async (c) => {
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = await c.env.DB.prepare(
     `select p.id, p.name, ${EMAIL} as email from profiles p join "user" u on u.id = p.id
-     where p.role = 'teacher' and (p.name like ?1 escape '\\' or ${EMAIL} like ?1 escape '\\')
-     and (u."emailVerified" = 1 or exists (select 1 from account a where a."userId" = u.id and a."providerId" = 'kakao'))
+     where p.role = 'teacher' and p.instructor_verification_status = 'approved' and (p.name like ?1 escape '\\' or ${EMAIL} like ?1 escape '\\')
+     and ${VERIFIED}
      order by p.name limit 30`,
   )
     .bind(like)
@@ -258,7 +301,7 @@ app.post("/api/student/requests", student, async (c) => {
   ];
   const db = c.env.DB;
   const [to, course, link] = await Promise.all([
-    db.prepare("select 1 from profiles where id = ? and role = 'teacher'").bind(teacherId).first(),
+    db.prepare("select 1 from profiles where id = ? and role = 'teacher' and instructor_verification_status = 'approved'").bind(teacherId).first(),
     db.prepare("select name from courses where id = ? and is_active = 1").bind(courseId).first<{ name: string }>(),
     // 이미 이 선생님과 이 과정을 하고 있으면 다시 요청할 필요가 없다.
     db
@@ -574,6 +617,38 @@ app.post("/api/teacher/pools/:id/main", teacher, async (c) => {
     .bind(me, poolId)
     .run();
   if (!meta.changes) throw new HttpError(404, "등록한 풀장이 아니에요.");
+  return c.json({ ok: true });
+});
+
+// ---------- 관리자 ----------
+
+/** 승인을 기다리는 강사 */
+app.get("/api/admin/teachers", admin, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `select p.id, p.name, ${EMAIL} as email, p.instructor_agency, p.instructor_no, p.created_at
+     from profiles p join "user" u on u.id = p.id
+     where p.role = 'teacher' and p.instructor_verification_status = 'pending' and ${VERIFIED} order by p.created_at`,
+  ).all();
+  return c.json(results);
+});
+
+app.post("/api/admin/teachers/:id", admin, async (c) => {
+  const approve = decision(await body(c));
+  const to = c.req.param("id")!;
+  const { meta } = await c.env.DB.prepare(
+    `update profiles set instructor_verification_status = ?, instructor_verified = ?
+     where id = ? and role = 'teacher' and instructor_verification_status = 'pending'`,
+  )
+    .bind(approve ? "approved" : "rejected", approve ? 1 : 0, to)
+    .run();
+  if (!meta.changes) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
+  c.executionCtx.waitUntil(
+    notify(c.env, to, {
+      title: approve ? "강사로 승인됐어요 🎉" : "강사 신청을 확인해 주세요",
+      body: approve ? "이제 학생을 받고 수업을 관리할 수 있어요." : "강사 정보를 확인하고 다시 신청해 주세요.",
+      url: approve ? "/teacher" : "/auth/pending",
+    }),
+  );
   return c.json({ ok: true });
 });
 

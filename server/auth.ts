@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { bearer } from "better-auth/plugins";
 import type { Env } from "./env";
+import { notifyAdmins } from "./notify";
 
 /** 카카오 가입자의 대신 쓰는 이메일 끝부분. 메일이 갈 수 없는 주소다. */
 export const KAKAO_EMAIL = "@users.kakao.invalid";
@@ -32,6 +33,15 @@ function makeAuth(env: Env) {
       sendOnSignUp: true,
       sendOnSignIn: true, // 인증 전에 로그인하면 메일을 다시 보낸다
       expiresIn: 60 * 60 * 24,
+      // 이메일로 가입한 강사는 인증을 마쳐야 관리자에게 보인다. 알림도 그때 보낸다.
+      afterEmailVerification: async (user) => {
+        const p = await env.DB.prepare(
+          "select name, instructor_agency as agency from profiles where id = ? and role = 'teacher' and instructor_verification_status = 'pending'",
+        )
+          .bind(user.id)
+          .first<{ name: string | null; agency: string | null }>();
+        if (p) await notifyAdmins(env, p).catch((e) => console.warn("notify failed", e));
+      },
       sendVerificationEmail: async ({ user, url }) => sendVerification(env, user.email, url),
     },
     // 계정은 로그인 방법마다 따로다. 이메일이 같다고 합치면 남의 계정에 들어갈 길이 생긴다.

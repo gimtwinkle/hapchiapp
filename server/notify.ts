@@ -19,6 +19,20 @@ export async function notify(env: Env, userId: string, message: Message): Promis
   }
 }
 
+/** 강사 승인을 기다리는 사람이 생겼다고 모든 관리자에게 알린다. */
+export async function notifyAdmins(env: Env, teacher: { name: string | null; agency: string | null }): Promise<void> {
+  const { results } = await env.DB.prepare("select id from profiles where is_admin = 1").all<{ id: string }>();
+  await Promise.all(
+    results.map(({ id }) =>
+      notify(env, id, {
+        title: "강사 승인 요청이 왔어요 🧑‍🏫",
+        body: `${teacher.name ?? "이름 없음"}님이 ${teacher.agency ?? "협회 없음"} 강사로 가입을 신청했어요.`,
+        url: "/admin",
+      }),
+    ),
+  );
+}
+
 async function toWeb(env: Env, userId: string, message: Message): Promise<boolean> {
   if (!canPush(env)) return false;
   const { results } = await env.DB.prepare("select endpoint, p256dh, auth from push_subs where user_id = ? limit 20")
