@@ -231,7 +231,7 @@ export default function TeacherHomePage() {
 			text: `${home.counts.students}명`,
 			href: '/teacher/students',
 		},
-		{ icon: '🗓️', title: '시간표', text: '예정된 수업', href: '/timetable' },
+		{ icon: '🗓️', title: '시간표', text: '수업 달력', href: '/timetable' },
 		{
 			icon: '🏊',
 			title: '활동 풀장',

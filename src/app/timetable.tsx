@@ -1,3 +1,4 @@
+import { LessonCalendar } from '@/components/lesson-calendar';
 import { P } from '@/constants/palette';
 import { api, isSignedOut, messageOf } from '@/lib/api';
 import { dayName, lessonType, timeRange } from '@/lib/lesson';
@@ -26,12 +27,20 @@ type Lesson = {
 	student_name: string | null;
 };
 
-type Timetable = { teacher: { name: string | null } | null; lessons: Lesson[] };
+type Timetable = {
+	teacher: { name: string | null } | null;
+	/** 한국 날짜 */
+	today: string;
+	/** 지난달 1일부터 */
+	lessons: Lesson[];
+};
 
 /** 선생님은 자기 시간표를, 학생은 자기를 수락한 선생님의 시간표만 본다. */
 export default function TimetableScreen() {
 	const [data, setData] = useState<Timetable | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [picked, setPicked] = useState<string | null>(null);
+	const [shown, setShown] = useState<string | null>(null);
 
 	useEffect(() => {
 		api<Timetable>('/timetable')
@@ -49,6 +58,15 @@ export default function TimetableScreen() {
 			lesson,
 		]);
 	}
+
+	const today = data?.today ?? '';
+	const selected = picked ?? today;
+	const lessons = days.get(selected) ?? [];
+	const next = data?.lessons.find((l) => l.lesson_date >= today)?.lesson_date;
+	const open = (date: string) => {
+		setPicked(date);
+		setShown(date.slice(0, 7));
+	};
 
 	return (
 		<ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -74,44 +92,73 @@ export default function TimetableScreen() {
 			) : (
 				<>
 					<Text style={styles.desc}>
-						{data.teacher.name ?? '선생님'} 선생님의 오늘부터의 수업이에요.
+						{data.teacher.name ?? '선생님'} 선생님의 수업이에요. 날짜를 누르면
+						그날 수업이 보여요.
 					</Text>
 
-					{days.size === 0 ? (
-						<View style={styles.lesson}>
-							<Text style={styles.info}>아직 예정된 수업이 없어요.</Text>
-						</View>
-					) : null}
+					<LessonCalendar
+						month={shown ?? today.slice(0, 7)}
+						onMonth={setShown}
+						selected={selected}
+						onSelect={open}
+						today={today}
+						days={days}
+					/>
 
-					{[...days].map(([date, lessons]) => (
-						<View key={date}>
-							<Text role="heading" style={styles.day}>
-								{dayName(date)}
+					<View style={styles.dayRow}>
+						<Text role="heading" style={styles.day}>
+							{dayName(selected)}
+							{selected === today ? ' · 오늘' : ''}
+						</Text>
+						{selected !== today || (shown && shown !== today.slice(0, 7)) ? (
+							<Pressable
+								role="button"
+								style={styles.link}
+								onPress={() => open(today)}>
+								<Text style={styles.linkText}>오늘로</Text>
+							</Pressable>
+						) : null}
+					</View>
+
+					{lessons.map((lesson) => (
+						<View
+							key={lesson.id}
+							style={[styles.lesson, lesson.mine && styles.mine]}>
+							<View style={styles.row}>
+								<Text style={styles.time}>
+									{timeRange(lesson.start_time, lesson.end_time)}
+								</Text>
+								{lesson.mine ? (
+									<Text style={styles.badge}>내 수업</Text>
+								) : null}
+							</View>
+							<Text style={styles.pool}>{lesson.pool_name}</Text>
+							<Text style={styles.info}>
+								{lessonType(lesson.lesson_type)}
+								{lesson.student_name && !lesson.mine
+									? ` · ${lesson.student_name}`
+									: ''}
 							</Text>
-
-							{lessons.map((lesson) => (
-								<View
-									key={lesson.id}
-									style={[styles.lesson, lesson.mine && styles.mine]}>
-									<View style={styles.row}>
-										<Text style={styles.time}>
-											{timeRange(lesson.start_time, lesson.end_time)}
-										</Text>
-										{lesson.mine ? (
-											<Text style={styles.badge}>내 수업</Text>
-										) : null}
-									</View>
-									<Text style={styles.pool}>{lesson.pool_name}</Text>
-									<Text style={styles.info}>
-										{lessonType(lesson.lesson_type)}
-										{lesson.student_name && !lesson.mine
-											? ` · ${lesson.student_name}`
-											: ''}
-									</Text>
-								</View>
-							))}
 						</View>
 					))}
+
+					{lessons.length === 0 ? (
+						<View style={styles.lesson}>
+							<Text style={styles.empty}>
+								{next ? '이날은 수업이 없어요.' : '아직 예정된 수업이 없어요.'}
+							</Text>
+							{next ? (
+								<Pressable
+									role="button"
+									style={styles.link}
+									onPress={() => open(next)}>
+									<Text style={styles.linkText}>
+										다음 수업 보기: {dayName(next)}
+									</Text>
+								</Pressable>
+							) : null}
+						</View>
+					) : null}
 				</>
 			)}
 		</ScrollView>
@@ -156,9 +203,28 @@ const styles = StyleSheet.create({
 	loading: {
 		marginTop: 40,
 	},
+	dayRow: {
+		flexDirection: 'row',
+		alignItems: 'center',
+		justifyContent: 'space-between',
+		minHeight: 44,
+		marginTop: 12,
+		marginBottom: 4,
+	},
+	link: {
+		minHeight: 44,
+		justifyContent: 'center',
+	},
+	linkText: {
+		fontSize: 14,
+		fontWeight: '700',
+		color: P.teal,
+	},
+	empty: {
+		fontSize: 14,
+		color: P.muted,
+	},
 	day: {
-		marginTop: 10,
-		marginBottom: 10,
 		fontSize: 16,
 		fontWeight: '700',
 		color: P.ink,
