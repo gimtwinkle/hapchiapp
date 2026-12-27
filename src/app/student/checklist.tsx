@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { useMemo, useState } from 'react';
 import {
@@ -94,13 +95,13 @@ export default function ChecklistScreen() {
 const styles = StyleSheet.create({
 	container: {
 		flex: 1,
-		backgroundColor: '#F6FAFF',
+		backgroundColor: P.mist,
 		padding: 20,
 	},
 
 	level: {
 		fontSize: 30,
-		fontWeight: '700',
+		fontWeight: '500',
 		marginTop: 20,
 	},
 
@@ -108,12 +109,12 @@ const styles = StyleSheet.create({
 		marginTop: 20,
 		marginBottom: 8,
 		fontSize: 16,
-		color: '#666',
+		color: P.muted,
 	},
 
 	progressBackground: {
 		height: 12,
-		backgroundColor: '#ddd',
+		backgroundColor: P.line,
 		borderRadius: 999,
 		overflow: 'hidden',
 		marginBottom: 24,
@@ -121,17 +122,19 @@ const styles = StyleSheet.create({
 
 	progressFill: {
 		height: 12,
-		backgroundColor: '#4CAF50',
+		backgroundColor: P.teal,
 	},
 
 	card: {
 		backgroundColor: 'white',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 18,
 		marginBottom: 14,
 		flexDirection: 'row',
 		alignItems: 'center',
 		elevation: 2,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 
 	checkbox: {
@@ -139,49 +142,49 @@ const styles = StyleSheet.create({
 		height: 26,
 		borderRadius: 8,
 		borderWidth: 2,
-		borderColor: '#4CAF50',
+		borderColor: P.teal,
 		marginRight: 16,
 	},
 
 	checkboxChecked: {
-		backgroundColor: '#4CAF50',
+		backgroundColor: P.teal,
 	},
 
 	category: {
-		color: '#4CAF50',
-		fontWeight: '600',
+		color: P.teal,
+		fontWeight: '400',
 		marginBottom: 4,
 	},
 
 	title: {
 		fontSize: 16,
-		fontWeight: '600',
+		fontWeight: '400',
 	},
 
 	description: {
 		marginTop: 6,
-		color: '#777',
+		color: P.muted,
 	},
 
 	saveButton: {
 		marginTop: 24,
-		backgroundColor: '#1976D2',
+		backgroundColor: P.ink,
 		padding: 16,
-		borderRadius: 16,
+		borderRadius: 12,
 		alignItems: 'center',
 	},
 
 	requestButton: {
 		marginTop: 14,
-		backgroundColor: '#00A884',
+		backgroundColor: P.teal,
 		padding: 16,
-		borderRadius: 16,
+		borderRadius: 12,
 		alignItems: 'center',
 	},
 
 	buttonText: {
 		color: 'white',
-		fontWeight: '700',
+		fontWeight: '500',
 		fontSize: 16,
 	},
 });

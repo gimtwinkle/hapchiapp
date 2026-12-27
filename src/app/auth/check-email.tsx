@@ -1,3 +1,5 @@
+import { OceanShell } from '@/components/ocean';
+import { P } from '@/constants/palette';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -14,16 +16,11 @@ export default function CheckEmailScreen() {
 	const validRole: Role = role === 'teacher' ? 'teacher' : 'student';
 
 	return (
-		<View style={styles.container}>
+		<OceanShell
+			title="인증 메일을 보냈어요"
+			subtitle="메일함에서 인증 버튼을 누른 뒤 로그인해주세요.">
 			<View style={styles.card}>
-				<Text style={styles.emoji}>📧</Text>
-
-				<Text style={styles.title}>인증 메일을 보냈어요</Text>
-
-				<Text style={styles.desc}>
-					{hydrated && email ? `${email}\n` : ''}
-					메일함에서 인증 버튼을 누른 뒤 로그인해주세요.
-				</Text>
+				{hydrated && email ? <Text style={styles.desc}>{email}</Text> : null}
 
 				<Pressable
 					style={styles.primaryButton}
@@ -47,61 +44,46 @@ export default function CheckEmailScreen() {
 					<Text style={styles.textButtonText}>이메일 다시 입력하기</Text>
 				</Pressable>
 			</View>
-		</View>
+		</OceanShell>
 	);
 }
 
 const styles = StyleSheet.create({
-	container: {
-		flex: 1,
-		padding: 24,
-		justifyContent: 'center',
-		backgroundColor: '#EAF8FF',
-	},
 	card: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 32,
+		borderRadius: 20,
 		padding: 28,
 		alignItems: 'center',
-	},
-	emoji: {
-		fontSize: 64,
-		marginBottom: 14,
-	},
-	title: {
-		fontSize: 28,
-		fontWeight: '900',
-		color: '#073B4C',
-		textAlign: 'center',
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	desc: {
-		marginTop: 14,
-		marginBottom: 28,
+		marginBottom: 20,
 		fontSize: 15,
 		lineHeight: 24,
-		color: '#4F7180',
+		color: P.muted,
 		textAlign: 'center',
-		fontWeight: '600',
+		fontWeight: '400',
 	},
 	primaryButton: {
 		width: '100%',
 		height: 56,
-		borderRadius: 20,
-		backgroundColor: '#00A8E8',
+		borderRadius: 14,
+		backgroundColor: P.teal,
 		justifyContent: 'center',
 		alignItems: 'center',
 	},
 	primaryText: {
 		color: '#FFFFFF',
 		fontSize: 17,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	textButton: {
 		marginTop: 16,
 	},
 	textButtonText: {
-		color: '#008AC0',
+		color: P.teal,
 		fontSize: 14,
-		fontWeight: '800',
+		fontWeight: '600',
 	},
 });

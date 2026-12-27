@@ -32,7 +32,7 @@ Node 22를 쓰세요. Node 23.5에서는 wrangler가 켜지지 않아요. (`nvm 
    ```
    - 카카오 값을 얻는 방법은 아래 "카카오 로그인"에 있어요.
    - 이메일 가입도 쓰려면 `RESEND_API_KEY`와 `EMAIL_FROM`을 더 넣어요. 없으면 이메일 칸은 나오지 않아요.
-   - 메일은 resend.com에서 내 도메인을 인증해야 다른 사람에게 갈 수 있어요. `EMAIL_FROM`은 `DTOD Dive <login@내도메인>`처럼 적어요.
+   - 메일은 resend.com에서 내 도메인을 인증해야 다른 사람에게 갈 수 있어요. `EMAIL_FROM`은 `hapch <login@내도메인>`처럼 적어요.
    - VAPID 키를 나중에 바꾸면 모두의 알림이 꺼져요.
 3. `npm run deploy:web` — 처음 배포할 때 D1이 만들어지고 `wrangler.jsonc`에 `database_id`가 채워져요.
 4. 처음 한 번, 그리고 `migrations/`에 파일이 늘 때마다 `npm run db:migrate`
@@ -52,13 +52,18 @@ developers.kakao.com에서 앱을 만들고 값을 얻어요.
 
 ## 관리자와 강사 승인
 강사로 가입하면 관리자가 승인할 때까지 강사 기능을 쓸 수 없고 학생에게도 보이지 않아요.
-관리자는 새 신청이 올 때마다 알림을 받고, 홈의 "강사 승인"(`/admin`)에서 승인하거나 거절해요. 알림은 그 화면에서 켜요.
+관리자는 새 신청이 올 때마다 알림을 받고, 홈의 "관리자 승인"(`/admin`)에서 승인하거나 거절해요. 설정에서 신청한 역할 변경(학생↔강사)도 여기서 승인해요. 알림은 그 화면에서 켜요.
 
 관리자는 앱에서 정할 수 없어요. 먼저 앱에 가입한 다음 그 사람의 id를 찾아서 지정해요.
 ```
 npx wrangler d1 execute hapchiapp --remote --command "select id, name, role, created_at from profiles"
 npx wrangler d1 execute hapchiapp --remote --command "update profiles set is_admin = 1 where id = '찾은 id'"
 ```
+
+## 앱 이름과 아이콘
+기본 이름은 `hapch, Im ok!`이에요. `src/lib/brand.ts`, `server/brand.ts`, `public/manifest.json`, `public/sw.js`에 있고 아이콘은 `public/`에 있어요.
+승인된 강사는 홈의 "우리 단체 앱"에서 단체 이름과 로고를 정해요. 그러면 `/o/<코드>` 주소가 생기고, 그 주소에서 설치하면 단체 이름과 로고의 앱이 돼요.
+설치한 뒤에 이름이나 로고를 바꾸면 이미 설치한 사람은 지우고 다시 설치해야 할 수 있어요.
 
 ## 풀장과 과정 넣기
 `npm run db:seed:pools`가 `seed/pools.sql`의 풀장을 넣어요. 풀장을 고치거나 더할 때는 그 파일을 고치고 다시 실행해요.

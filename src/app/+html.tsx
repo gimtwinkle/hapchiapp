@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import { ScrollViewStyleReset } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
@@ -12,20 +13,20 @@ export default function Root({ children }: PropsWithChildren) {
 					name="viewport"
 					content="width=device-width, initial-scale=1, maximum-scale=1"
 				/>
-				<title>DTOD Dive</title>
+				<title>{APP_NAME}</title>
 				<meta
 					name="description"
 					content="프리다이빙 수업 일정과 수행 과제를 함께 관리해요"
 				/>
-				<meta name="theme-color" content="#EAF8FF" />
+				<meta name="theme-color" content="#072E42" />
 				<link rel="manifest" href="/manifest.json" />
 				<link rel="apple-touch-icon" href="/apple-icon.png" />
 				<meta name="mobile-web-app-capable" content="yes" />
 				<meta name="apple-mobile-web-app-capable" content="yes" />
-				<meta name="apple-mobile-web-app-title" content="DTOD Dive" />
+				<meta name="apple-mobile-web-app-title" content={APP_NAME} />
 				<ScrollViewStyleReset />
 				<style
-					dangerouslySetInnerHTML={{ __html: 'body{background-color:#EAF8FF}' }}
+					dangerouslySetInnerHTML={{ __html: 'body{background-color:#F7FAFB;word-break:keep-all}' }}
 				/>
 			</head>
 			<body>{children}</body>

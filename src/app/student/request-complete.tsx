@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -30,7 +31,7 @@ export default function RequestCompletePage() {
 const styles = StyleSheet.create({
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 		alignItems: 'center',
 		justifyContent: 'center',
 		padding: 24,
@@ -41,27 +42,27 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 26,
-		fontWeight: '800',
-		color: '#1F4E5F',
+		fontWeight: '600',
+		color: P.ink,
 		textAlign: 'center',
 	},
 	desc: {
 		marginTop: 14,
 		fontSize: 16,
-		color: '#5C7C89',
+		color: P.muted,
 		textAlign: 'center',
 		lineHeight: 24,
 	},
 	button: {
 		marginTop: 34,
-		backgroundColor: '#34B6D8',
+		backgroundColor: P.teal,
 		paddingVertical: 16,
 		paddingHorizontal: 24,
-		borderRadius: 18,
+		borderRadius: 14,
 	},
 	buttonText: {
 		color: '#fff',
 		fontSize: 16,
-		fontWeight: '800',
+		fontWeight: '600',
 	},
 });

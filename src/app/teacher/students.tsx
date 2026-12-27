@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { goBack } from '@/lib/navigation';
 import { Alert } from '@/lib/alert';
 import { api, isSignedOut, messageOf } from '@/lib/api';
@@ -105,7 +106,7 @@ export default function TeacherStudentsPage() {
 	if (loading) {
 		return (
 			<View style={styles.center}>
-				<ActivityIndicator color="#34B6D8" />
+				<ActivityIndicator color={P.teal} />
 				<Text style={styles.loadingText}>내 학생 목록을 불러오는 중...</Text>
 			</View>
 		);
@@ -200,13 +201,13 @@ export default function TeacherStudentsPage() {
 const styles = StyleSheet.create({
 	center: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 		padding: 24,
 		paddingTop: 64,
 	},
@@ -218,8 +219,8 @@ const styles = StyleSheet.create({
 	actionButton: {
 		flex: 1,
 		height: 46,
-		borderRadius: 14,
-		backgroundColor: '#34B6D8',
+		borderRadius: 12,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
@@ -228,28 +229,30 @@ const styles = StyleSheet.create({
 	},
 	approveText: {
 		color: '#FFFFFF',
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	rejectText: {
 		color: '#D94343',
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	loadingText: {
 		marginTop: 12,
-		color: '#5C7C89',
-		fontWeight: '700',
+		color: P.muted,
+		fontWeight: '500',
 	},
 	backButton: {
 		alignSelf: 'flex-start',
 		backgroundColor: '#FFFFFF',
 		paddingHorizontal: 14,
 		paddingVertical: 9,
-		borderRadius: 14,
+		borderRadius: 12,
 		marginBottom: 16,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	backText: {
-		color: '#31515C',
-		fontWeight: '800',
+		color: P.ink,
+		fontWeight: '600',
 	},
 	emoji: {
 		fontSize: 50,
@@ -258,15 +261,15 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 30,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		textAlign: 'center',
 	},
 	desc: {
 		marginTop: 8,
 		marginBottom: 24,
 		fontSize: 15,
-		color: '#5C7C89',
+		color: P.muted,
 		textAlign: 'center',
 	},
 	list: {
@@ -274,45 +277,47 @@ const styles = StyleSheet.create({
 	},
 	emptyBox: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 24,
+		borderRadius: 20,
 		padding: 28,
 		alignItems: 'center',
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	emptyEmoji: {
 		fontSize: 42,
 		marginBottom: 8,
 	},
 	emptyText: {
-		color: '#7A9AA7',
-		fontWeight: '800',
+		color: P.muted,
+		fontWeight: '600',
 	},
 	studentCard: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 24,
+		borderRadius: 20,
 		padding: 18,
 		marginBottom: 14,
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	studentName: {
 		fontSize: 19,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 10,
 	},
 	info: {
 		fontSize: 14,
-		color: '#526F7A',
-		fontWeight: '700',
+		color: P.muted,
+		fontWeight: '500',
 		marginBottom: 5,
 	},
 	memo: {
 		marginTop: 8,
-		backgroundColor: '#F1FBFF',
-		borderRadius: 14,
+		backgroundColor: P.mist,
+		borderRadius: 12,
 		padding: 12,
 		fontSize: 13,
-		color: '#526F7A',
+		color: P.muted,
 		lineHeight: 19,
 	},
 });

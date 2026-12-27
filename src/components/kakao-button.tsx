@@ -38,14 +38,14 @@ const styles = StyleSheet.create({
 	button: {
 		height: 56,
 		marginBottom: 16,
-		borderRadius: 20,
+		borderRadius: 14,
 		backgroundColor: '#FEE500',
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	text: {
 		fontSize: 17,
-		fontWeight: '900',
+		fontWeight: '700',
 		color: '#191919',
 	},
 });

@@ -1,5 +1,7 @@
+import { P } from "@/constants/palette";
 import { Alert } from "@/lib/alert";
 import { registerAndSavePushToken } from "@/lib/pushNotifications";
+import { OceanHeader } from "@/components/ocean";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
 import { api, getMe, isSignedOut, messageOf, type Me } from "@/lib/api";
@@ -122,7 +124,7 @@ export default function StudentHomePage() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color="#34B6D8" />
+        <ActivityIndicator color={P.teal} />
         <Text style={styles.loadingText}>학생 정보를 확인 중...</Text>
       </View>
     );
@@ -130,21 +132,22 @@ export default function StudentHomePage() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Pressable
-        style={styles.settingsButton}
-        onPress={() => router.push("/settings")}
+      <OceanHeader
+        title="학생 홈"
+        text={
+          profile?.name
+            ? `${profile.name}님, 오늘도 안전하게 다이빙해요!`
+            : "오늘도 안전하게 다이빙해요!"
+        }
       >
-        <Text style={styles.settingsText}>⚙️ 설정</Text>
-      </Pressable>
-
-      <Text style={styles.emoji}>🤿</Text>
-      <Text style={styles.title}>학생 홈</Text>
-
-      <Text style={styles.desc}>
-        {profile?.name
-          ? `${profile.name}님, 오늘도 안전하게 다이빙해요!`
-          : "오늘도 안전하게 다이빙해요!"}
-      </Text>
+        <Pressable
+          role="button"
+          style={styles.settingsButton}
+          onPress={() => router.push("/settings")}
+        >
+          <Text style={styles.settingsText}>설정</Text>
+        </Pressable>
+      </OceanHeader>
 
       <WebPushCard ask />
       <AdminCard />
@@ -196,6 +199,16 @@ export default function StudentHomePage() {
             onPress={() => router.push("/student/schedule-request")}
           >
             <Text style={styles.buttonText}>수업 일정 요청하기</Text>
+          </Pressable>
+
+          <Pressable
+            role="button"
+            style={[styles.button, styles.quietButton]}
+            onPress={() => router.push("/timetable")}
+          >
+            <Text style={[styles.buttonText, styles.quietText]}>
+              선생님 시간표 보기
+            </Text>
           </Pressable>
         </View>
       ) : (
@@ -317,64 +330,44 @@ export default function StudentHomePage() {
 }
 
 const styles = StyleSheet.create({
+  settingsButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.35)",
+    backgroundColor: "rgba(255,255,255,0.16)",
+  },
+  settingsText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
   center: {
     flex: 1,
-    backgroundColor: "#EAF9FF",
+    backgroundColor: P.mist,
     alignItems: "center",
     justifyContent: "center",
   },
   container: {
     flex: 1,
-    backgroundColor: "#EAF9FF",
+    backgroundColor: P.mist,
   },
   content: {
     padding: 24,
-    paddingTop: 76,
+    paddingTop: 0,
     paddingBottom: 40,
   },
   loadingText: {
     marginTop: 12,
-    color: "#5C7C89",
-    fontWeight: "700",
-  },
-  settingsButton: {
-    position: "absolute",
-    top: 56,
-    right: 20,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 14,
-    zIndex: 10,
-  },
-  settingsText: {
-    fontWeight: "800",
-    color: "#31515C",
-  },
-  emoji: {
-    fontSize: 50,
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 30,
-    fontWeight: "900",
-    color: "#1F4E5F",
-    textAlign: "center",
-  },
-  desc: {
-    marginTop: 8,
-    marginBottom: 20,
-    fontSize: 15,
-    color: "#5C7C89",
-    textAlign: "center",
-    lineHeight: 22,
+    color: P.muted,
+    fontWeight: "500",
   },
   pendingBanner: {
     backgroundColor: "#FFF7D6",
     borderWidth: 1,
     borderColor: "#FFE59A",
-    borderRadius: 20,
+    borderRadius: 14,
     padding: 16,
     marginBottom: 16,
     flexDirection: "row",
@@ -389,75 +382,82 @@ const styles = StyleSheet.create({
   pendingTitle: {
     color: "#8A6A00",
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "700",
     marginBottom: 4,
   },
   pendingText: {
     color: "#8A6A00",
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "600",
     lineHeight: 20,
   },
   pendingSubText: {
     marginTop: 4,
     color: "#9A7A0A",
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   card: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 26,
+    borderRadius: 20,
     padding: 20,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
   },
   cardTitle: {
     fontSize: 20,
-    fontWeight: "900",
-    color: "#1F4E5F",
+    fontWeight: "700",
+    color: P.ink,
     marginBottom: 8,
   },
   cardDesc: {
     fontSize: 14,
-    color: "#6B8B97",
+    color: P.muted,
     lineHeight: 21,
     marginBottom: 16,
   },
   teacherName: {
     fontSize: 18,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
     marginBottom: 8,
   },
   teacherInfo: {
     fontSize: 14,
-    color: "#526F7A",
-    fontWeight: "700",
+    color: P.muted,
+    fontWeight: "500",
     marginBottom: 5,
   },
   button: {
     height: 54,
-    borderRadius: 18,
-    backgroundColor: "#34B6D8",
+    borderRadius: 14,
+    backgroundColor: P.teal,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 16,
   },
+  quietButton: {
+    marginTop: 8,
+    backgroundColor: P.tint,
+  },
+  quietText: {
+    color: P.ink,
+  },
   buttonText: {
     color: "#FFFFFF",
     fontSize: 16,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   courseName: {
     fontSize: 15,
-    fontWeight: "900",
-    color: "#1F8FB0",
+    fontWeight: "700",
+    color: P.teal,
     marginBottom: 12,
   },
   progressBox: {
-    backgroundColor: "#F1FBFF",
-    borderRadius: 18,
+    backgroundColor: P.mist,
+    borderRadius: 14,
     padding: 14,
     marginBottom: 14,
   },
@@ -468,31 +468,31 @@ const styles = StyleSheet.create({
   },
   progressText: {
     fontSize: 14,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
   },
   progressPercent: {
     fontSize: 14,
-    fontWeight: "900",
-    color: "#34B6D8",
+    fontWeight: "700",
+    color: P.teal,
   },
   progressTrack: {
     height: 10,
     borderRadius: 999,
-    backgroundColor: "#D8F1F8",
+    backgroundColor: P.tint,
     overflow: "hidden",
   },
   progressFill: {
     height: "100%",
     borderRadius: 999,
-    backgroundColor: "#34B6D8",
+    backgroundColor: P.aqua,
   },
   taskItem: {
     flexDirection: "row",
     gap: 10,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#EFF7FA",
+    borderBottomColor: P.line,
   },
   taskCheck: {
     fontSize: 20,
@@ -503,25 +503,25 @@ const styles = StyleSheet.create({
   },
   taskTitle: {
     fontSize: 15,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
   },
   taskMeta: {
     marginTop: 4,
     fontSize: 13,
-    color: "#1F8FB0",
-    fontWeight: "800",
+    color: P.teal,
+    fontWeight: "600",
   },
   taskDesc: {
     marginTop: 4,
     fontSize: 13,
-    color: "#6B8B97",
+    color: P.muted,
     lineHeight: 19,
   },
   taskRequestButton: {
     alignSelf: "flex-start",
     marginTop: 10,
-    backgroundColor: "#34B6D8",
+    backgroundColor: P.teal,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
@@ -529,7 +529,7 @@ const styles = StyleSheet.create({
   taskRequestText: {
     color: "#FFFFFF",
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   pendingTaskText: {
     alignSelf: "flex-start",
@@ -540,7 +540,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   doneTaskText: {
     alignSelf: "flex-start",
@@ -551,18 +551,18 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 12,
     fontSize: 13,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   disabledButton: {
     opacity: 0.6,
   },
   emptyTaskCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    borderRadius: 20,
     padding: 24,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
   },
   emptyEmoji: {
     fontSize: 42,
@@ -570,14 +570,14 @@ const styles = StyleSheet.create({
   },
   emptyTaskTitle: {
     fontSize: 16,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
     marginBottom: 6,
   },
   emptyTaskText: {
     fontSize: 13,
-    color: "#7A9AA7",
-    fontWeight: "700",
+    color: P.muted,
+    fontWeight: "500",
     textAlign: "center",
     lineHeight: 20,
   },

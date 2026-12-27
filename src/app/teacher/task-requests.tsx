@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
 import { api, isSignedOut, messageOf } from '@/lib/api';
@@ -135,7 +136,7 @@ export default function TeacherTaskRequestsPage() {
 	if (loading) {
 		return (
 			<View style={styles.center}>
-				<ActivityIndicator color="#34B6D8" />
+				<ActivityIndicator color={P.teal} />
 				<Text style={styles.loadingText}>과제 승인 요청을 확인 중...</Text>
 			</View>
 		);
@@ -230,13 +231,13 @@ export default function TeacherTaskRequestsPage() {
 const styles = StyleSheet.create({
 	center: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 	},
 	content: {
 		padding: 24,
@@ -245,20 +246,22 @@ const styles = StyleSheet.create({
 	},
 	loadingText: {
 		marginTop: 12,
-		color: '#5C7C89',
-		fontWeight: '700',
+		color: P.muted,
+		fontWeight: '500',
 	},
 	backButton: {
 		alignSelf: 'flex-start',
 		backgroundColor: '#FFFFFF',
 		paddingHorizontal: 14,
 		paddingVertical: 9,
-		borderRadius: 14,
+		borderRadius: 12,
 		marginBottom: 18,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	backText: {
-		color: '#31515C',
-		fontWeight: '800',
+		color: P.ink,
+		fontWeight: '600',
 	},
 	emoji: {
 		fontSize: 50,
@@ -267,68 +270,68 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 30,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		textAlign: 'center',
 	},
 	desc: {
 		marginTop: 8,
 		marginBottom: 20,
 		fontSize: 15,
-		color: '#5C7C89',
+		color: P.muted,
 		textAlign: 'center',
 		lineHeight: 22,
 	},
 	summaryCard: {
-		backgroundColor: '#E8F8FC',
-		borderRadius: 22,
+		backgroundColor: P.tint,
+		borderRadius: 20,
 		padding: 18,
 		marginBottom: 18,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 	},
 	summaryLabel: {
 		fontSize: 13,
-		fontWeight: '800',
-		color: '#5C7C89',
+		fontWeight: '600',
+		color: P.muted,
 		marginBottom: 6,
 	},
 	summaryText: {
 		fontSize: 16,
-		fontWeight: '800',
-		color: '#31515C',
+		fontWeight: '600',
+		color: P.ink,
 	},
 	summaryNumber: {
 		fontSize: 24,
-		fontWeight: '900',
-		color: '#34B6D8',
+		fontWeight: '700',
+		color: P.teal,
 	},
 	list: {
 		paddingBottom: 30,
 	},
 	emptyBox: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 24,
+		borderRadius: 20,
 		padding: 28,
 		alignItems: 'center',
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	emptyEmoji: {
 		fontSize: 42,
 		marginBottom: 8,
 	},
 	emptyText: {
-		color: '#7A9AA7',
-		fontWeight: '800',
+		color: P.muted,
+		fontWeight: '600',
 	},
 	requestCard: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 24,
+		borderRadius: 20,
 		padding: 18,
 		marginBottom: 14,
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	headerRow: {
 		flexDirection: 'row',
@@ -338,31 +341,31 @@ const styles = StyleSheet.create({
 	},
 	studentName: {
 		fontSize: 19,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 5,
 	},
 	courseName: {
 		fontSize: 14,
-		fontWeight: '900',
-		color: '#1F8FB0',
+		fontWeight: '700',
+		color: P.teal,
 	},
 	countBadge: {
-		backgroundColor: '#F1FBFF',
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
-		borderRadius: 14,
+		borderColor: P.line,
+		borderRadius: 12,
 		paddingHorizontal: 10,
 		paddingVertical: 6,
 	},
 	countText: {
-		color: '#1F8FB0',
+		color: P.teal,
 		fontSize: 13,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	taskList: {
-		backgroundColor: '#F8FDFF',
-		borderRadius: 16,
+		backgroundColor: P.mist,
+		borderRadius: 12,
 		padding: 12,
 		gap: 7,
 	},
@@ -371,14 +374,14 @@ const styles = StyleSheet.create({
 		gap: 6,
 	},
 	taskDot: {
-		color: '#34B6D8',
-		fontWeight: '900',
+		color: P.teal,
+		fontWeight: '700',
 	},
 	taskText: {
 		flex: 1,
 		fontSize: 14,
-		color: '#526F7A',
-		fontWeight: '700',
+		color: P.muted,
+		fontWeight: '500',
 		lineHeight: 20,
 	},
 	actionRow: {
@@ -389,7 +392,7 @@ const styles = StyleSheet.create({
 	actionButton: {
 		flex: 1,
 		height: 48,
-		borderRadius: 16,
+		borderRadius: 12,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
@@ -397,16 +400,16 @@ const styles = StyleSheet.create({
 		backgroundColor: '#FFE7E7',
 	},
 	approveButton: {
-		backgroundColor: '#34B6D8',
+		backgroundColor: P.teal,
 	},
 	rejectText: {
 		color: '#D94343',
 		fontSize: 15,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	approveText: {
 		color: '#FFFFFF',
 		fontSize: 15,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 });

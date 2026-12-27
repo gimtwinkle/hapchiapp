@@ -1,3 +1,4 @@
+import { P } from "@/constants/palette";
 import { Alert } from "@/lib/alert";
 import { WebDateInput } from "@/components/web-date-input";
 import { api, isSignedOut, messageOf } from "@/lib/api";
@@ -319,7 +320,7 @@ export default function StudentScheduleRequestPage() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#34B6D8" />
+        <ActivityIndicator size="large" color={P.teal} />
 
         <Text style={styles.loadingText}>일정 요청 정보를 불러오는 중...</Text>
       </View>
@@ -535,7 +536,7 @@ export default function StudentScheduleRequestPage() {
               value={memo}
               onChangeText={setMemo}
               placeholder="희망 시간과 전달할 내용을 적어 주세요. 예: 오전 10시쯤"
-              placeholderTextColor="#9AB3BC"
+              placeholderTextColor={P.placeholder}
               style={[styles.input, styles.memoInput]}
               multiline
               textAlignVertical="top"
@@ -570,13 +571,13 @@ export default function StudentScheduleRequestPage() {
 const styles = StyleSheet.create({
   center: {
     flex: 1,
-    backgroundColor: "#EAF9FF",
+    backgroundColor: P.mist,
     alignItems: "center",
     justifyContent: "center",
   },
   container: {
     flex: 1,
-    backgroundColor: "#EAF9FF",
+    backgroundColor: P.mist,
   },
   content: {
     paddingHorizontal: 24,
@@ -588,20 +589,22 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    color: "#5C7C89",
-    fontWeight: "700",
+    color: P.muted,
+    fontWeight: "500",
   },
   backButton: {
     alignSelf: "flex-start",
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 14,
+    borderRadius: 12,
     marginBottom: 18,
+    borderWidth: 1,
+    borderColor: P.line,
   },
   backText: {
-    color: "#31515C",
-    fontWeight: "800",
+    color: P.ink,
+    fontWeight: "600",
   },
   emoji: {
     fontSize: 48,
@@ -610,8 +613,8 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 30,
-    fontWeight: "900",
-    color: "#1F4E5F",
+    fontWeight: "700",
+    color: P.ink,
     textAlign: "center",
   },
   description: {
@@ -619,25 +622,25 @@ const styles = StyleSheet.create({
     marginBottom: 22,
     fontSize: 15,
     lineHeight: 22,
-    color: "#5C7C89",
-    fontWeight: "600",
+    color: P.muted,
+    fontWeight: "400",
     textAlign: "center",
   },
   teacherCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 22,
+    borderRadius: 20,
     padding: 16,
     marginBottom: 24,
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
     flexDirection: "row",
     alignItems: "center",
   },
   teacherIcon: {
     width: 48,
     height: 48,
-    borderRadius: 17,
-    backgroundColor: "#E8F8FC",
+    borderRadius: 14,
+    backgroundColor: P.tint,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
@@ -650,43 +653,43 @@ const styles = StyleSheet.create({
   },
   teacherLabel: {
     fontSize: 12,
-    fontWeight: "800",
-    color: "#7B98A2",
+    fontWeight: "600",
+    color: P.muted,
   },
   teacherName: {
     marginTop: 3,
     fontSize: 17,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
   },
   section: {
     marginBottom: 28,
   },
   sectionTitle: {
     fontSize: 18,
-    fontWeight: "900",
-    color: "#1F4E5F",
+    fontWeight: "700",
+    color: P.ink,
     marginBottom: 7,
   },
   sectionDescription: {
     fontSize: 13,
-    fontWeight: "700",
-    color: "#7B98A2",
+    fontWeight: "500",
+    color: P.muted,
     marginBottom: 12,
   },
   poolCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 20,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
     padding: 15,
     marginBottom: 10,
     flexDirection: "row",
     alignItems: "center",
   },
   poolCardSelected: {
-    backgroundColor: "#F7FDFF",
-    borderColor: "#34B6D8",
+    backgroundColor: P.mist,
+    borderColor: P.teal,
     borderWidth: 2,
   },
   radioOuter: {
@@ -694,19 +697,19 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2,
-    borderColor: "#B5D7E0",
+    borderColor: P.line,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   radioOuterSelected: {
-    borderColor: "#34B6D8",
+    borderColor: P.teal,
   },
   radioInner: {
     width: 11,
     height: 11,
     borderRadius: 6,
-    backgroundColor: "#34B6D8",
+    backgroundColor: P.teal,
   },
   poolInfo: {
     flex: 1,
@@ -719,18 +722,18 @@ const styles = StyleSheet.create({
   },
   poolName: {
     fontSize: 15,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
     flexShrink: 1,
   },
   poolMeta: {
     marginTop: 5,
     fontSize: 13,
-    fontWeight: "700",
-    color: "#6B8B97",
+    fontWeight: "500",
+    color: P.muted,
   },
   mainBadge: {
-    backgroundColor: "#34B6D8",
+    backgroundColor: P.teal,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -738,7 +741,7 @@ const styles = StyleSheet.create({
   mainBadgeText: {
     color: "#FFFFFF",
     fontSize: 10,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   lessonGrid: {
     flexDirection: "row",
@@ -748,17 +751,17 @@ const styles = StyleSheet.create({
   lessonButton: {
     minWidth: 104,
     backgroundColor: "#FFFFFF",
-    borderRadius: 18,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
     paddingHorizontal: 15,
     paddingVertical: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   lessonButtonSelected: {
-    backgroundColor: "#34B6D8",
-    borderColor: "#34B6D8",
+    backgroundColor: P.teal,
+    borderColor: P.teal,
   },
   lessonEmoji: {
     fontSize: 24,
@@ -766,15 +769,15 @@ const styles = StyleSheet.create({
   },
   lessonText: {
     fontSize: 13,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
   },
   lessonTextSelected: {
     color: "#FFFFFF",
   },
   noticeCard: {
     backgroundColor: "#FFF9E9",
-    borderRadius: 18,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: "#FFE7A8",
     padding: 16,
@@ -782,25 +785,25 @@ const styles = StyleSheet.create({
   noticeText: {
     fontSize: 13,
     lineHeight: 19,
-    fontWeight: "700",
+    fontWeight: "500",
     color: "#806522",
   },
   input: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 17,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
     paddingHorizontal: 15,
     paddingVertical: Platform.OS === "web" ? 14 : 13,
     fontSize: 15,
-    fontWeight: "700",
-    color: "#31515C",
+    fontWeight: "500",
+    color: P.ink,
   },
   inputHelp: {
     marginTop: 6,
     fontSize: 11,
-    fontWeight: "700",
-    color: "#8AA5AF",
+    fontWeight: "500",
+    color: P.muted,
   },
   memoInput: {
     minHeight: 120,
@@ -809,14 +812,14 @@ const styles = StyleSheet.create({
   memoCount: {
     marginTop: 6,
     fontSize: 11,
-    fontWeight: "700",
-    color: "#8AA5AF",
+    fontWeight: "500",
+    color: P.muted,
     textAlign: "right",
   },
   submitButton: {
     minHeight: 56,
-    backgroundColor: "#34B6D8",
-    borderRadius: 19,
+    backgroundColor: P.teal,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 18,
@@ -826,20 +829,20 @@ const styles = StyleSheet.create({
   },
   submitButtonText: {
     fontSize: 16,
-    fontWeight: "900",
+    fontWeight: "700",
     color: "#FFFFFF",
   },
   emptyCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    borderRadius: 20,
     padding: 26,
     borderWidth: 1,
-    borderColor: "#D8F1F8",
+    borderColor: P.line,
     alignItems: "center",
   },
   errorCard: {
     backgroundColor: "#FFF8F8",
-    borderRadius: 24,
+    borderRadius: 20,
     padding: 26,
     borderWidth: 1,
     borderColor: "#FFD4D4",
@@ -851,13 +854,13 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 18,
-    fontWeight: "900",
-    color: "#31515C",
+    fontWeight: "700",
+    color: P.ink,
     textAlign: "center",
   },
   errorTitle: {
     fontSize: 18,
-    fontWeight: "900",
+    fontWeight: "700",
     color: "#B94747",
     textAlign: "center",
   },
@@ -865,35 +868,35 @@ const styles = StyleSheet.create({
     marginTop: 8,
     fontSize: 14,
     lineHeight: 21,
-    fontWeight: "700",
-    color: "#7B98A2",
+    fontWeight: "500",
+    color: P.muted,
     textAlign: "center",
   },
   errorDescription: {
     marginTop: 8,
     fontSize: 14,
     lineHeight: 21,
-    fontWeight: "700",
+    fontWeight: "500",
     color: "#9B6666",
     textAlign: "center",
   },
   retryButton: {
     marginTop: 18,
-    backgroundColor: "#E8F8FC",
-    borderRadius: 15,
+    backgroundColor: P.tint,
+    borderRadius: 12,
     paddingHorizontal: 18,
     paddingVertical: 11,
   },
   retryButtonText: {
-    color: "#1F8FB0",
-    fontWeight: "900",
+    color: P.teal,
+    fontWeight: "700",
   },
   selectBox: {
     minHeight: 56,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#D8F1F8",
-    borderRadius: 18,
+    borderColor: P.line,
+    borderRadius: 14,
     paddingHorizontal: 16,
     flexDirection: "row",
     alignItems: "center",
@@ -901,8 +904,8 @@ const styles = StyleSheet.create({
   },
   selectText: {
     fontSize: 15,
-    fontWeight: "800",
-    color: "#31515C",
+    fontWeight: "600",
+    color: P.ink,
   },
   calendarIcon: {
     fontSize: 20,
@@ -910,14 +913,14 @@ const styles = StyleSheet.create({
   dateConfirmButton: {
     height: 48,
     marginTop: 8,
-    borderRadius: 14,
-    backgroundColor: "#34B6D8",
+    borderRadius: 12,
+    backgroundColor: P.teal,
     alignItems: "center",
     justifyContent: "center",
   },
   dateConfirmText: {
     color: "#FFFFFF",
     fontSize: 15,
-    fontWeight: "900",
+    fontWeight: "700",
   },
 });

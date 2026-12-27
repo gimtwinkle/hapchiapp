@@ -1,6 +1,8 @@
 /** Worker가 wrangler.jsonc(바인딩, vars)와 비밀값에서 받는 것 */
 export interface Env {
   DB: D1Database;
+  /** dist의 정적 파일 */
+  ASSETS: Fetcher;
 
   /** 로그인할 수 있는 주소들, 쉼표로 구분 (예: "*.workers.dev,localhost:8787") */
   AUTH_HOSTS: string;
@@ -16,7 +18,7 @@ export interface Env {
 
   /** 인증 메일을 보내는 resend.com 키. 비밀. 없으면 배포된 앱에 이메일 가입이 나오지 않는다. */
   RESEND_API_KEY?: string;
-  /** 보내는 주소, 예: "DTOD Dive <login@example.com>" */
+  /** 보내는 주소, 예: "hapch <login@example.com>" */
   EMAIL_FROM?: string;
   /** 개발에서만 "1": 메일 대신 인증 주소를 터미널에 찍는다. */
   DEV_EMAIL_LOG?: string;
