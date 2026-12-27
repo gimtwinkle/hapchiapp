@@ -1,16 +1,17 @@
+import { CredentialFields } from '@/components/credential-fields';
 import { RoleSwitch } from '@/components/role-switch';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, getMe, messageOf, type Me } from '@/lib/api';
+import { missingCredential, type Credential } from '@/lib/credentials';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 /** 개인정보 수정: 역할 변경을 신청한다. 관리자가 승인하면 바뀐다. */
 export function RoleCard() {
 	const [me, setMe] = useState<Me | null>(null);
 	const [writing, setWriting] = useState(false);
-	const [agency, setAgency] = useState('');
-	const [instructorNo, setInstructorNo] = useState('');
+	const [credentials, setCredentials] = useState<Credential[]>([]);
 	const [busy, setBusy] = useState(false);
 
 	useEffect(() => {
@@ -58,14 +59,15 @@ export function RoleCard() {
 	};
 
 	const apply = () => {
-		if (!agency.trim() || !instructorNo.trim()) {
-			Alert.alert('입력 확인', '협회와 강사번호를 입력해 주세요.');
+		const missing = missingCredential(credentials);
+		if (missing) {
+			Alert.alert('입력 확인', missing);
 			return;
 		}
 
 		void run(() =>
 			api('/role-request', {
-				body: { role: 'teacher', instructorAgency: agency, instructorNo },
+				body: { role: 'teacher', credentials },
 			}),
 		);
 	};
@@ -94,27 +96,9 @@ export function RoleCard() {
 			</Text>
 
 			{writing && !me.role_request ? (
-				<>
-					<TextInput
-						aria-label="협회"
-						style={styles.input}
-						placeholder="협회 (예: AIDA)"
-						placeholderTextColor={P.placeholder}
-						maxLength={40}
-						value={agency}
-						onChangeText={setAgency}
-					/>
-					<TextInput
-						aria-label="강사번호"
-						style={styles.input}
-						placeholder="강사번호"
-						placeholderTextColor={P.placeholder}
-						autoCapitalize="characters"
-						maxLength={80}
-						value={instructorNo}
-						onChangeText={setInstructorNo}
-					/>
-				</>
+				<View style={styles.form}>
+					<CredentialFields value={credentials} onChange={setCredentials} />
+				</View>
 			) : null}
 
 			<Pressable
@@ -169,16 +153,8 @@ const styles = StyleSheet.create({
 		lineHeight: 21,
 		color: P.muted,
 	},
-	input: {
-		height: 50,
-		marginTop: 10,
-		paddingHorizontal: 14,
-		borderRadius: 12,
-		borderWidth: 1,
-		borderColor: P.line,
-		backgroundColor: P.mist,
-		fontSize: 16,
-		color: P.ink,
+	form: {
+		marginTop: 14,
 	},
 	button: {
 		height: 44,

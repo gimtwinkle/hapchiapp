@@ -1,10 +1,16 @@
 import { OceanShell } from '@/components/ocean';
 import { P } from '@/constants/palette';
+import { CredentialFields } from '@/components/credential-fields';
 import { AdminCard } from '@/components/admin-card';
 import { PushPrompt } from '@/components/push-prompt';
 import { WebPushCard } from '@/components/web-push-card';
 import { Alert } from '@/lib/alert';
 import { api, getMe, hasNoProfile, homeOf, messageOf, type Me } from '@/lib/api';
+import {
+	missingCredential,
+	splitCredentials,
+	type Credential,
+} from '@/lib/credentials';
 import { useTrial } from '@/lib/trial';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -13,7 +19,6 @@ import {
 	Pressable,
 	StyleSheet,
 	Text,
-	TextInput,
 	View,
 } from 'react-native';
 
@@ -22,8 +27,7 @@ export default function PendingScreen() {
 	const trial = useTrial();
 	const [me, setMe] = useState<Me | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
-	const [agency, setAgency] = useState('');
-	const [instructorNo, setInstructorNo] = useState('');
+	const [credentials, setCredentials] = useState<Credential[]>([]);
 	const [busy, setBusy] = useState(false);
 
 	const load = useCallback(async () => {
@@ -37,8 +41,9 @@ export default function PendingScreen() {
 			}
 
 			setMe(latest);
-			setAgency(latest.instructor_agency ?? '');
-			setInstructorNo(latest.instructor_no ?? '');
+			setCredentials(
+				splitCredentials(latest.instructor_agency, latest.instructor_no),
+			);
 			setLoadError(null);
 		} catch (error) {
 			if (hasNoProfile(error)) router.replace('/auth/welcome');
@@ -66,14 +71,15 @@ export default function PendingScreen() {
 	};
 
 	const reapply = () => {
-		if (!agency.trim() || !instructorNo.trim()) {
-			Alert.alert('입력 확인', '협회와 강사번호를 입력해 주세요.');
+		const missing = missingCredential(credentials);
+		if (missing) {
+			Alert.alert('입력 확인', missing);
 			return;
 		}
 
 		void run(() =>
 			api('/teacher-application', {
-				body: { instructorAgency: agency, instructorNo },
+				body: { credentials },
 			}),
 		);
 	};
@@ -141,7 +147,7 @@ export default function PendingScreen() {
 	return (
 		<OceanShell title={rejected ? '강사 정보를 확인해 주세요' : '승인을 기다리고 있어요'} subtitle={
 				rejected
-					? '이번 신청은 승인되지 않았어요. 정보를 고쳐서 다시 신청할 수 있어요.'
+					? '이번 신청은 승인되지 않았어요. 정보를 고치고 자격증 사진을 다시 올려 신청할 수 있어요.'
 					: '관리자가 강사 정보를 확인하고 있어요. 승인되면 바로 시작할 수 있어요.'
 			}>
 			<AdminCard />
@@ -151,23 +157,7 @@ export default function PendingScreen() {
 			<View style={styles.card}>
 				{rejected ? (
 					<>
-						<Text style={styles.label}>협회</Text>
-						<TextInput
-							aria-label="협회"
-							style={styles.input}
-							maxLength={40}
-							value={agency}
-							onChangeText={setAgency}
-						/>
-						<Text style={styles.label}>강사번호</Text>
-						<TextInput
-							aria-label="강사번호"
-							style={styles.input}
-							autoCapitalize="characters"
-							maxLength={80}
-							value={instructorNo}
-							onChangeText={setInstructorNo}
-						/>
+						<CredentialFields value={credentials} onChange={setCredentials} />
 					</>
 				) : (
 					<>
@@ -220,23 +210,6 @@ const styles = StyleSheet.create({
 		borderRadius: 14,
 		padding: 18,
 		marginBottom: 12,
-		borderWidth: 1,
-		borderColor: P.line,
-	},
-	label: {
-		marginBottom: 8,
-		fontSize: 13,
-		color: P.muted,
-		fontWeight: '600',
-	},
-	input: {
-		height: 54,
-		borderRadius: 14,
-		backgroundColor: P.mist,
-		paddingHorizontal: 16,
-		marginBottom: 16,
-		fontSize: 16,
-		color: P.ink,
 		borderWidth: 1,
 		borderColor: P.line,
 	},

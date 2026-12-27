@@ -1,3 +1,4 @@
+import { PhotoViewer } from '@/components/photo-viewer';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { getMe, messageOf } from '@/lib/api';
@@ -5,18 +6,14 @@ import { certificateUrl, chooseCertificate } from '@/lib/certificate';
 import { useEffect, useState } from 'react';
 import {
 	Image,
-	Modal,
 	Platform,
 	Pressable,
 	StyleSheet,
 	Text,
-	View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** 웹 전용. 홈에서 한 번 눌러 자격증을 화면 가득 보여준다. 아직 없으면 사진을 고르게 한다. */
 export function CertificateButton() {
-	const { top, bottom } = useSafeAreaInsets();
 	const [me, setMe] = useState<{ name: string | null } | null>(null);
 	const [saved, setSaved] = useState<string | null>(null);
 	const [open, setOpen] = useState(false);
@@ -74,36 +71,18 @@ export function CertificateButton() {
 			</Pressable>
 
 			{open && saved ? (
-				<Modal visible onRequestClose={() => setOpen(false)}>
-					<View
-						style={[
-							styles.sheet,
-							{ paddingTop: top + 16, paddingBottom: bottom + 16 },
-						]}>
-						<Text role="heading" style={styles.name}>
-							{me.name ?? '내'} 자격증
-						</Text>
-						<Image
-							source={{ uri: certificateUrl(saved) }}
-							style={styles.image}
-							resizeMode="contain"
-							alt="내 자격증"
-							onError={() => {
-								setOpen(false);
-								Alert.alert(
-									'자격증을 불러오지 못했어요',
-									'인터넷 연결을 확인하고 다시 눌러 주세요.',
-								);
-							}}
-						/>
-						<Pressable
-							role="button"
-							style={styles.close}
-							onPress={() => setOpen(false)}>
-							<Text style={styles.closeText}>닫기</Text>
-						</Pressable>
-					</View>
-				</Modal>
+				<PhotoViewer
+					title={`${me.name ?? '내'} 자격증`}
+					uri={certificateUrl(saved)}
+					onClose={() => setOpen(false)}
+					onError={() => {
+						setOpen(false);
+						Alert.alert(
+							'자격증을 불러오지 못했어요',
+							'인터넷 연결을 확인하고 다시 눌러 주세요.',
+						);
+					}}
+				/>
 			) : null}
 		</>
 	);
@@ -125,23 +104,4 @@ const styles = StyleSheet.create({
 	},
 	text: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
 	emptyText: { fontSize: 14, color: P.ink },
-	// 접수대에서 잘 보이도록 밝은 바탕
-	sheet: { flex: 1, paddingHorizontal: 16, backgroundColor: '#FFFFFF' },
-	name: {
-		marginBottom: 12,
-		fontSize: 20,
-		fontWeight: '700',
-		textAlign: 'center',
-		color: P.ink,
-	},
-	image: { flex: 1, width: '100%' },
-	close: {
-		height: 52,
-		marginTop: 16,
-		borderRadius: 12,
-		alignItems: 'center',
-		justifyContent: 'center',
-		backgroundColor: P.ink,
-	},
-	closeText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
 });

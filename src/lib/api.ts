@@ -114,6 +114,8 @@ export type Me = {
 	teacher_status: 'pending' | 'approved' | 'rejected' | null;
 	instructor_agency: string | null;
 	instructor_no: string | null;
+	/** 관리자의 확인을 기다리는 협회 */
+	waiting_agencies: string | null;
 	/** 내(학생이면 선생님의) 단체. null: 정하지 않음, 없음: 아직 선생님이 없는 학생 */
 	brand?: Brand | null;
 };
