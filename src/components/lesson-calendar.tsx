@@ -33,7 +33,7 @@ type Props = {
 	selected: string;
 	onSelect: (date: string) => void;
 	today: string;
-	/** 날짜별 수업. mine은 내가 듣는 수업이라 진하게 보인다. */
+	/** 날짜별 수업과 일정. mine은 내가 듣는 수업이라 진하게 보인다. */
 	days: Map<string, { mine: boolean }[]>;
 };
 
@@ -88,7 +88,7 @@ export function LessonCalendar({
 								key={date}
 								role="button"
 								aria-label={`${dayName(date)}${date === today ? ', 오늘' : ''}, ${
-									lessons.length ? `수업 ${lessons.length}개` : '수업 없음'
+									lessons.length ? `일정 ${lessons.length}개` : '일정 없음'
 								}`}
 								aria-selected={on}
 								style={styles.cell}

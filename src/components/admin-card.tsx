@@ -1,20 +1,17 @@
 import { P } from '@/constants/palette';
-import { RoleSwitch } from '@/components/role-switch';
-import { api, getMe, type Role } from '@/lib/api';
+import { api, getMe } from '@/lib/api';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-/** 관리자에게만 보인다: 승인 화면으로 가는 길과 역할 바꾸기 */
+/** 관리자에게만 보인다: 승인 화면으로 가는 길 */
 export function AdminCard() {
 	const [count, setCount] = useState<number | null>(null);
-	const [role, setRole] = useState<Role>('student');
 
 	useEffect(() => {
 		getMe()
 			.then(async (me) => {
 				if (me.is_admin) {
-					setRole(me.role);
 					setCount((await api<unknown[]>('/admin/requests')).length);
 				}
 			})
@@ -39,7 +36,6 @@ export function AdminCard() {
 				</View>
 				<Text style={styles.arrow}>›</Text>
 			</Pressable>
-			<RoleSwitch role={role} />
 		</View>
 	);
 }

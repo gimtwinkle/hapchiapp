@@ -1,4 +1,5 @@
 import { AdminCard } from '@/components/admin-card';
+import { RoleSwitch } from '@/components/role-switch';
 import { OceanHeader } from '@/components/ocean';
 import { WebPushCard } from '@/components/web-push-card';
 import { P } from '@/constants/palette';
@@ -131,13 +132,16 @@ export default function TeacherHomePage() {
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 	const [busy, setBusy] = useState(false);
+	/** 관리자는 선생님이면서 학생이다 */
+	const [both, setBoth] = useState(false);
 
 	/** quiet: 뒤에서 새로 불러오는 중. 실패해도 보던 화면을 그대로 둔다. */
 	const load = useCallback(async (quiet = false) => {
 		try {
 			const me = await getMe();
 
-			if (homeOf(me) !== '/teacher') {
+			setBoth(me.is_admin);
+			if (homeOf(me) !== '/teacher' && !me.is_admin) {
 				router.replace(homeOf(me));
 				return;
 			}
@@ -231,7 +235,7 @@ export default function TeacherHomePage() {
 			text: `${home.counts.students}명`,
 			href: '/teacher/students',
 		},
-		{ icon: '🗓️', title: '시간표', text: '수업 달력', href: '/timetable' },
+		{ icon: '🗓️', title: '시간표', text: '수업 달력', href: '/timetable?as=teacher' },
 		{
 			icon: '🏊',
 			title: '활동 풀장',
@@ -267,6 +271,8 @@ export default function TeacherHomePage() {
 					<Text style={styles.settingsText}>설정</Text>
 				</Pressable>
 			</OceanHeader>
+
+			{both ? <RoleSwitch role="teacher" /> : null}
 
 			<WebPushCard ask />
 

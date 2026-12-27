@@ -2,6 +2,7 @@ import { P } from "@/constants/palette";
 import { Alert } from "@/lib/alert";
 import { registerAndSavePushToken } from "@/lib/pushNotifications";
 import { OceanHeader } from "@/components/ocean";
+import { RoleSwitch } from "@/components/role-switch";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
 import { api, getMe, isSignedOut, messageOf, type Me } from "@/lib/api";
@@ -10,6 +11,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -47,24 +49,41 @@ export default function StudentHomePage() {
   useEffect(() => {
     void loadStudentHome();
     void registerAndSavePushToken();
+
+    // 선생님이 승인한 것이 화면으로 돌아왔을 때 저절로 보이도록
+    if (Platform.OS !== "web") return;
+    const look = () => {
+      if (document.visibilityState === "visible") void loadStudentHome(true);
+    };
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
   }, []);
 
-  const loadStudentHome = async () => {
-    setLoading(true);
-    setLoadError(null);
+  /** quiet: 뒤에서 새로 불러오는 중. 실패해도 보던 화면을 그대로 둔다. */
+  const loadStudentHome = async (quiet = false) => {
+    if (!quiet) {
+      setLoading(true);
+      setLoadError(null);
+    }
 
     try {
       const me = await getMe();
 
-      if (me.role !== "student") {
+      if (me.role !== "student" && !me.is_admin) {
         router.replace("/");
         return;
       }
 
       setProfile(me);
       setHome(await api<StudentHome>("/student/home"));
+      setLoadError(null);
 
-      if (!me.is_admin && (!me.name || !me.phone || !me.foot_size)) {
+      if (!quiet && !me.is_admin && (!me.name || !me.phone || !me.foot_size)) {
         showProfileAlert();
       }
     } catch (error) {
@@ -73,7 +92,7 @@ export default function StudentHomePage() {
         return;
       }
 
-      setLoadError(messageOf(error));
+      if (!quiet) setLoadError(messageOf(error));
     }
 
     setLoading(false);
@@ -96,6 +115,23 @@ export default function StudentHomePage() {
     Alert.alert("요청 완료", "선생님께 과제 완료 승인 요청을 보냈어요.");
     void loadStudentHome();
   };
+
+  const cancelRequest = () =>
+    Alert.alert("등록 요청을 취소할까요?", "선생님께 보낸 요청이 사라져요.", [
+      { text: "아니요", style: "cancel" },
+      {
+        text: "요청 취소",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await api("/student/requests", { method: "DELETE" });
+          } catch (error) {
+            Alert.alert("취소 실패", messageOf(error));
+          }
+          void loadStudentHome(true);
+        },
+      },
+    ]);
 
   const showProfileAlert = () => {
     Alert.alert(
@@ -149,6 +185,7 @@ export default function StudentHomePage() {
         </Pressable>
       </OceanHeader>
 
+      {profile?.is_admin ? <RoleSwitch role="student" /> : null}
       <WebPushCard ask />
       <AdminCard />
 
@@ -177,6 +214,18 @@ export default function StudentHomePage() {
             <Text style={styles.pendingSubText}>
               신청 과정: {pendingRequest.course_name}
             </Text>
+            {teacher ? (
+              <Text style={styles.pendingSubText}>
+                수락하면 선생님이 바뀌어요. 그때까지는 지금 선생님과 그대로예요.
+              </Text>
+            ) : null}
+            <Pressable
+              role="button"
+              style={styles.textButton}
+              onPress={cancelRequest}
+            >
+              <Text style={styles.cancelText}>요청 취소</Text>
+            </Pressable>
           </View>
         </View>
       ) : null}
@@ -204,11 +253,19 @@ export default function StudentHomePage() {
           <Pressable
             role="button"
             style={[styles.button, styles.quietButton]}
-            onPress={() => router.push("/timetable")}
+            onPress={() => router.push("/timetable?as=student")}
           >
             <Text style={[styles.buttonText, styles.quietText]}>
               선생님 시간표 보기
             </Text>
+          </Pressable>
+
+          <Pressable
+            role="button"
+            style={[styles.textButton, styles.changeButton]}
+            onPress={() => router.push("/student/find-teacher?change=1")}
+          >
+            <Text style={styles.changeText}>선생님 변경하기</Text>
           </Pressable>
         </View>
       ) : (
@@ -436,6 +493,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginTop: 16,
+  },
+  textButton: {
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  cancelText: {
+    color: "#8A6A00",
+    fontSize: 14,
+    fontWeight: "700",
+    textDecorationLine: "underline",
+  },
+  changeButton: {
+    marginTop: 6,
+    alignItems: "center",
+  },
+  changeText: {
+    color: P.muted,
+    fontSize: 14,
+    fontWeight: "600",
   },
   quietButton: {
     marginTop: 8,

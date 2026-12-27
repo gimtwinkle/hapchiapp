@@ -156,13 +156,16 @@ const signedIn = async (c: C, next: () => Promise<void>) => {
   await next();
 };
 
+/** 승인된 선생님인 profiles p. 관리자는 언제나 선생님이면서 학생이다. */
+const IS_TEACHER = "((p.role = 'teacher' and p.instructor_verification_status = 'approved') or p.is_admin = 1)";
+
 const only = (role: Role) => async (c: C, next: () => Promise<void>) => {
   await signedIn(c, async () => {
-    const p = await c.env.DB.prepare("select role, name, instructor_verification_status as status from profiles where id = ?")
+    const p = await c.env.DB.prepare("select role, name, is_admin, instructor_verification_status as status from profiles where id = ?")
       .bind(c.get("userId"))
-      .first<{ role: Role; name: string | null; status: string | null }>();
-    if (p?.role !== role) throw new HttpError(403, role === "teacher" ? "선생님만 볼 수 있어요." : "학생만 볼 수 있어요.");
-    if (role === "teacher" && p.status !== "approved") {
+      .first<{ role: Role; name: string | null; is_admin: number; status: string | null }>();
+    if (!p || (p.role !== role && !p.is_admin)) throw new HttpError(403, role === "teacher" ? "선생님만 볼 수 있어요." : "학생만 볼 수 있어요.");
+    if (role === "teacher" && p.status !== "approved" && !p.is_admin) {
       throw new HttpError(403, "관리자가 강사로 승인하면 쓸 수 있어요.", "NOT_APPROVED");
     }
     c.set("name", p.name ?? (role === "teacher" ? "선생님" : "학생"));
@@ -280,12 +283,12 @@ app.get("/api/me", signedIn, async (c) => {
 
 // ---------- 학생 ----------
 
-/** 가장 최근에 연결된 선생님. 학생으로 바꾼 사람은 빠진다. 관리자는 학생 화면을 보는 동안에도 선생님이다. */
+/** 가장 최근에 연결된 선생님. 학생으로 바꾼 사람은 빠진다. */
 const myTeacher = (c: C) =>
   c.env.DB.prepare(
     `select t.teacher_id as id, p.name, p.phone, ${EMAIL} as email from teacher_students t
      join profiles p on p.id = t.teacher_id join "user" u on u.id = t.teacher_id
-     where t.student_id = ? and (p.role = 'teacher' or p.is_admin = 1) and p.instructor_verification_status = 'approved'
+     where t.student_id = ? and ${IS_TEACHER}
      order by t.created_at desc limit 1`,
   )
     .bind(c.get("userId"))
@@ -293,7 +296,8 @@ const myTeacher = (c: C) =>
 
 app.get("/api/student/home", student, async (c) => {
   const me = c.get("userId");
-  const [request, link, tasks] = await Promise.all([
+  const link = await myTeacher(c);
+  const [request, tasks] = await Promise.all([
     c.env.DB.prepare(
       `select r.id, p.name as teacher_name, k.name as course_name from teacher_requests r
        join profiles p on p.id = r.teacher_id join courses k on k.id = r.course_id
@@ -301,13 +305,12 @@ app.get("/api/student/home", student, async (c) => {
     )
       .bind(me)
       .first(),
-    myTeacher(c),
     c.env.DB.prepare(
       `select s.id, s.status, k.name as course_name, t.title, t.description, t.target_value
        from student_tasks s join courses k on k.id = s.course_id join course_tasks t on t.id = s.course_task_id
-       where s.student_id = ? order by k.sort_order, t.sort_order`,
+       where s.student_id = ?1 and (?2 is null or s.teacher_id = ?2) order by k.sort_order, t.sort_order`,
     )
-      .bind(me)
+      .bind(me, link?.id ?? null)
       .all(),
   ]);
   return c.json({ request, teacher: link, tasks: tasks.results });
@@ -324,16 +327,19 @@ app.get("/api/teachers", student, async (c) => {
   const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = await c.env.DB.prepare(
     `select p.id, p.name, ${EMAIL} as email from profiles p join "user" u on u.id = p.id
-     where (p.role = 'teacher' or (p.is_admin = 1 and p.id = ?2)) and p.instructor_verification_status = 'approved' and (p.name like ?1 escape '\\' or ${EMAIL} like ?1 escape '\\')
+     where ${IS_TEACHER} and (p.name like ? escape '\\' or ${EMAIL} like ? escape '\\')
      and ${VERIFIED}
      order by p.name limit 30`,
   )
-    .bind(like, c.get("userId"))
+    .bind(like, like)
     .all();
   return c.json(results);
 });
 
-/** 내 정보를 저장하고 선생님께 등록을 요청한다. */
+/**
+ * 내 정보를 저장하고 선생님께 등록을 요청한다. 이미 선생님이 있으면 선생님 변경 요청이 된다.
+ * 기다리는 요청은 하나뿐이다. 새로 보내면 다른 선생님께 보낸 요청은 거둔다.
+ */
 app.post("/api/student/requests", student, async (c) => {
   const b = await body(c);
   const me = c.get("userId");
@@ -349,14 +355,14 @@ app.post("/api/student/requests", student, async (c) => {
   ];
   const db = c.env.DB;
   const [to, course, link] = await Promise.all([
-    db.prepare(
-      `select 1 from profiles where id = ?1 and (role = 'teacher' or (is_admin = 1 and id = ?2))
-       and instructor_verification_status = 'approved'`,
-    ).bind(teacherId, me).first(),
+    db.prepare(`select 1 from profiles p where p.id = ? and ${IS_TEACHER}`).bind(teacherId).first(),
     db.prepare("select name from courses where id = ? and is_active = 1").bind(courseId).first<{ name: string }>(),
     // 이미 이 선생님과 이 과정을 하고 있으면 다시 요청할 필요가 없다.
     db
-      .prepare("select 1 from student_tasks where student_id = ? and teacher_id = ? and course_id = ? limit 1")
+      .prepare(
+        `select 1 from student_tasks s join teacher_students t on t.student_id = s.student_id and t.teacher_id = s.teacher_id
+         where s.student_id = ? and s.teacher_id = ? and s.course_id = ? limit 1`,
+      )
       .bind(me, teacherId, courseId)
       .first(),
   ]);
@@ -365,6 +371,7 @@ app.post("/api/student/requests", student, async (c) => {
   if (link) throw new HttpError(409, "이미 이 선생님과 진행 중인 과정이에요.");
   await db.batch([
     db.prepare("update profiles set name = ?, phone = ?, foot_size = ?, level = ?, memo = ? where id = ?").bind(...profile, me),
+    db.prepare("delete from teacher_requests where student_id = ? and teacher_id <> ? and status = 'pending'").bind(me, teacherId),
     db
       .prepare(
         `insert into teacher_requests (id, student_id, teacher_id, course_id, created_at) values (?, ?, ?, ?, ?)
@@ -383,10 +390,17 @@ app.post("/api/student/requests", student, async (c) => {
   return c.json({ ok: true });
 });
 
+/** 아직 수락하지 않은 등록 요청을 거둔다. */
+app.delete("/api/student/requests", student, async (c) => {
+  await c.env.DB.prepare("delete from teacher_requests where student_id = ? and status = 'pending'").bind(c.get("userId")).run();
+  return c.json({ ok: true });
+});
+
 app.post("/api/student/tasks/:id/request", student, async (c) => {
   const task = await c.env.DB.prepare(
     `update student_tasks set status = 'pending_approval', approval_requested_at = ?
      where id = ? and student_id = ? and status = 'todo'
+       and exists (select 1 from teacher_students t where t.student_id = student_tasks.student_id and t.teacher_id = student_tasks.teacher_id)
      returning teacher_id, (select title from course_tasks where id = course_task_id) as title`,
   )
     .bind(now(), c.req.param("id"), c.get("userId"))
@@ -551,22 +565,37 @@ app.get("/api/teacher/students", teacher, async (c) => {
   return c.json(results);
 });
 
-/** 등록 요청을 수락하면 내 학생이 되고, 과정의 과제가 학생에게 생긴다. */
+/**
+ * 등록 요청을 수락하면 내 학생이 되고, 과정의 과제가 학생에게 생긴다.
+ * 다른 선생님이 있던 학생은 옮겨 온다. 예전 선생님께 보낸 미처리 요청은 거두고, 이미 잡힌 수업과 과제 기록은 남긴다.
+ */
 app.post("/api/teacher/student-requests/:id", teacher, async (c) => {
   const approve = decision(await body(c));
   const me = c.get("userId");
   const db = c.env.DB;
   const r = await db
     .prepare(
-      `select r.id, r.student_id, r.course_id, k.name as course_name from teacher_requests r join courses k on k.id = r.course_id
+      `select r.id, r.student_id, r.course_id, k.name as course_name, (select name from profiles where id = r.student_id) as student_name
+       from teacher_requests r join courses k on k.id = r.course_id
        where r.id = ? and r.teacher_id = ? and r.status = 'pending'`,
     )
     .bind(c.req.param("id"), me)
-    .first<{ id: string; student_id: string; course_id: string; course_name: string }>();
+    .first<{ id: string; student_id: string; course_id: string; course_name: string; student_name: string | null }>();
   if (!r) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
   const done = db.prepare("update teacher_requests set status = ? where id = ?").bind(approve ? "accepted" : "rejected", r.id);
+  let before: string[] = [];
   if (approve) {
-    await db.batch([
+    const [left] = await db.batch<{ teacher_id: string }>([
+      db.prepare("delete from teacher_students where student_id = ? and teacher_id <> ? returning teacher_id").bind(r.student_id, me),
+      db
+        .prepare("update schedule_requests set status = 'rejected', rejected_at = ? where student_id = ? and teacher_id <> ? and status = 'pending'")
+        .bind(now(), r.student_id, me),
+      db
+        .prepare(
+          `update student_tasks set status = 'todo', approval_requested_at = null
+           where student_id = ? and teacher_id <> ? and status = 'pending_approval'`,
+        )
+        .bind(r.student_id, me),
       done,
       db.prepare("insert or ignore into teacher_students (id, teacher_id, student_id, created_at) values (?, ?, ?, ?)").bind(id(), me, r.student_id, now()),
       db
@@ -576,6 +605,7 @@ app.post("/api/teacher/student-requests/:id", teacher, async (c) => {
         )
         .bind(r.student_id, me, r.course_id),
     ]);
+    before = left.results.map((t) => t.teacher_id);
   } else {
     await done.run();
   }
@@ -587,6 +617,15 @@ app.post("/api/teacher/student-requests/:id", teacher, async (c) => {
       url: "/student",
     }),
   );
+  for (const to of before) {
+    c.executionCtx.waitUntil(
+      notify(c.env, to, {
+        title: "학생이 선생님을 바꿨어요",
+        body: `${r.student_name ?? "학생"}님이 다른 선생님께 옮겼어요. 이미 잡힌 수업은 시간표에 남아 있어요.`,
+        url: "/timetable?as=teacher",
+      }),
+    );
+  }
   return c.json({ ok: true });
 });
 
@@ -666,27 +705,76 @@ app.post("/api/teacher/pools/:id/main", teacher, async (c) => {
 /** 오늘부터의 수업. 학생은 자기를 수락한 선생님의 것만 보고, 다른 학생의 이름은 받지 않는다. */
 app.get("/api/timetable", signedIn, async (c) => {
   const me = c.get("userId");
-  const p = await c.env.DB.prepare("select role, name, instructor_verification_status as status from profiles where id = ?")
+  const p = await c.env.DB.prepare("select role, name, is_admin, instructor_verification_status as status from profiles where id = ?")
     .bind(me)
-    .first<{ role: Role; name: string | null; status: string | null }>();
-  const own = p?.role === "teacher";
-  if (!p || (own && p.status !== "approved")) throw new HttpError(403, "아직 볼 수 없어요.", "NOT_APPROVED");
+    .first<{ role: Role; name: string | null; is_admin: number; status: string | null }>();
+  // 관리자는 선생님이면서 학생이라 어느 쪽 시간표인지 as로 고른다.
+  const as = c.req.query("as");
+  const own = (p?.is_admin && (as === "teacher" || as === "student") ? as : p?.role) === "teacher";
+  if (!p || (own && p.status !== "approved" && !p.is_admin)) throw new HttpError(403, "아직 볼 수 없어요.", "NOT_APPROVED");
   const of = own ? { id: me, name: p.name } : await myTeacher(c);
   const day = today();
-  if (!of) return c.json({ teacher: null, today: day, lessons: [] });
+  if (!of) return c.json({ teacher: null, today: day, note: null, editable: false, events: [], lessons: [] });
   // 달력에서 지난 수업도 볼 수 있게 지난달 1일부터 보낸다.
   const [y, m] = day.split("-").map(Number);
   const since = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+  const [events, note] = await Promise.all([
+    c.env.DB.prepare(
+      `select id, title, start_date, end_date, start_time, memo from teacher_events
+       where teacher_id = ? and end_date >= ? order by start_date, start_time is null, start_time, created_at limit 500`,
+    )
+      .bind(of.id, since)
+      .all(),
+    c.env.DB.prepare("select timetable_note as note from profiles where id = ?").bind(of.id).first<{ note: string | null }>(),
+  ]);
   const { results } = await c.env.DB.prepare(
     `select l.id, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
-       case when ?1 = ?2 or l.student_id = ?2 then s.name end as student_name
-     from lessons l join pools p on p.id = l.pool_id join profiles s on s.id = l.student_id
-     where l.teacher_id = ?1 and l.status = 'scheduled' and l.lesson_date >= ?3
+       case when ?1 = ?2 or l.student_id = ?2 then s.name end as student_name,
+       case when l.teacher_id <> ?1 then t.name end as other_teacher
+     from lessons l join pools p on p.id = l.pool_id join profiles s on s.id = l.student_id join profiles t on t.id = l.teacher_id
+     where (l.teacher_id = ?1 or (?4 and l.student_id = ?2)) and l.status = 'scheduled' and l.lesson_date >= ?3
      order by l.lesson_date, l.start_time is null, l.start_time, l.created_at limit 1000`,
   )
-    .bind(of.id, me, since)
+    .bind(of.id, me, since, own ? 0 : 1)
     .all<{ mine: number }>();
-  return c.json({ teacher: { name: of.name }, today: day, lessons: results.map((r) => ({ ...r, mine: !!r.mine })) });
+  return c.json({
+    teacher: { name: of.name },
+    today: day,
+    note: note?.note ?? null,
+    /** 자기 시간표를 보는 선생님만 일정과 안내글을 고친다 */
+    editable: own,
+    events: events.results,
+    lessons: results.map((r) => ({ ...r, mine: !!r.mine })),
+  });
+});
+
+/** 선생님이 직접 적는 일정. 학생들의 시간표에도 보인다. */
+app.post("/api/teacher/events", teacher, async (c) => {
+  const b = await body(c);
+  const title = required(b, "title", 60);
+  const date = required(b, "date", 10);
+  const time = text(b, "time", 5);
+  const memo = text(b, "memo", 300) || null;
+  const days = b.days ?? 1;
+  if (!realDate(date)) throw new HttpError(400, "날짜를 확인해 주세요.");
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, "시각은 19:30처럼 적어 주세요.");
+  if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 60) throw new HttpError(400, "며칠 동안인지 1에서 60 사이로 적어 주세요.");
+  const end = new Date(Date.parse(date) + (days - 1) * 86400_000).toISOString().slice(0, 10);
+  await c.env.DB.prepare("insert into teacher_events (id, teacher_id, title, start_date, end_date, start_time, memo) values (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id(), c.get("userId"), title, date, end, time || null, memo)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete("/api/teacher/events/:id", teacher, async (c) => {
+  await c.env.DB.prepare("delete from teacher_events where id = ? and teacher_id = ?").bind(c.req.param("id"), c.get("userId")).run();
+  return c.json({ ok: true });
+});
+
+app.put("/api/teacher/timetable-note", teacher, async (c) => {
+  const note = text(await body(c), "note", 1000) || null;
+  await c.env.DB.prepare("update profiles set timetable_note = ? where id = ?").bind(note, c.get("userId")).run();
+  return c.json({ ok: true });
 });
 
 // ---------- 단체 이름과 아이콘 ----------
@@ -802,8 +890,8 @@ app.post("/api/admin/requests/:id", admin, async (c) => {
 });
 
 /**
- * 관리자만: 승인 없이 선생님 화면과 학생 화면을 오간다. 기록은 양쪽 다 남는다.
- * 학생 화면에서는 자기 자신을 선생님으로 찾을 수 있어서 혼자서도 양쪽을 시험할 수 있다.
+ * 관리자만: 앱을 열 때 나올 화면을 바꾼다. 관리자는 이 값과 상관없이 양쪽 기능을 다 쓸 수 있고,
+ * 자기 자신을 선생님으로 골라 요청과 승인을 혼자 시험할 수 있다.
  */
 app.post("/api/admin/role", admin, async (c) => {
   const { role } = await body(c);

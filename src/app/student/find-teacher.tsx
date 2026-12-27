@@ -2,7 +2,8 @@ import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
 import { api, isSignedOut, messageOf } from '@/lib/api';
-import { router } from 'expo-router';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
 	FlatList,
@@ -20,6 +21,8 @@ type Teacher = {
 };
 
 export default function FindTeacherPage() {
+	const { change } = useLocalSearchParams<{ change?: string }>();
+	const changing = useHydrated() && !!change;
 	const [keyword, setKeyword] = useState('');
 	const [teachers, setTeachers] = useState<Teacher[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -67,8 +70,14 @@ export default function FindTeacherPage() {
 			</Pressable>
 
 			<Text style={styles.emoji}>🔍</Text>
-			<Text style={styles.title}>선생님 찾기</Text>
-			<Text style={styles.desc}>등록 요청을 보낼 선생님을 검색해 주세요.</Text>
+			<Text style={styles.title}>
+				{changing ? '선생님 변경하기' : '선생님 찾기'}
+			</Text>
+			<Text style={styles.desc}>
+				{changing
+					? '새 선생님이 수락하면 바뀌어요. 과제는 새 선생님과 새로 시작하고, 이미 잡힌 수업은 시간표에 남아요.'
+					: '등록 요청을 보낼 선생님을 검색해 주세요.'}
+			</Text>
 
 			<View style={styles.searchBox}>
 				<TextInput
