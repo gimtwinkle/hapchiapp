@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { WebPushCard } from '@/components/web-push-card';
 import { Alert } from '@/lib/alert';
 import { api, isSignedOut, messageOf } from '@/lib/api';
@@ -15,6 +16,10 @@ import {
 
 type Applicant = {
 	id: string;
+	/** 강사로 가입, 학생에서 강사로, 강사에서 학생으로 */
+	kind: 'signup' | 'to_teacher' | 'to_student';
+	/** 연결된 학생 수 */
+	students: number;
 	name: string | null;
 	email: string | null;
 	instructor_agency: string | null;
@@ -22,7 +27,13 @@ type Applicant = {
 	created_at: string;
 };
 
-/** 관리자 전용: 강사로 가입한 사람을 승인하거나 거절한다. */
+const KINDS = {
+	signup: '강사 가입',
+	to_teacher: '학생 → 강사',
+	to_student: '강사 → 학생',
+};
+
+/** 관리자 전용: 강사 가입과 역할 변경을 승인하거나 거절한다. */
 export default function AdminScreen() {
 	const [applicants, setApplicants] = useState<Applicant[] | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
@@ -30,7 +41,7 @@ export default function AdminScreen() {
 
 	const load = useCallback(async () => {
 		try {
-			setApplicants(await api<Applicant[]>('/admin/teachers'));
+			setApplicants(await api<Applicant[]>('/admin/requests'));
 			setLoadError(null);
 		} catch (error) {
 			if (isSignedOut(error)) {
@@ -52,10 +63,12 @@ export default function AdminScreen() {
 		setProcessingId(applicant.id);
 
 		try {
-			await api(`/admin/teachers/${applicant.id}`, { body: { approve } });
+			await api(`/admin/requests/${applicant.id}`, {
+				body: { approve, kind: applicant.kind },
+			});
 			Alert.alert(
 				approve ? '승인 완료' : '거절 완료',
-				`${applicant.name ?? '이름 없음'}님의 강사 신청을 ${approve ? '승인' : '거절'}했어요.`,
+				`${applicant.name ?? '이름 없음'}님의 ${KINDS[applicant.kind]} 요청을 ${approve ? '승인' : '거절'}했어요.`,
 			);
 		} catch (error) {
 			Alert.alert('처리 실패', messageOf(error));
@@ -70,8 +83,10 @@ export default function AdminScreen() {
 		const label = approve ? '승인' : '거절';
 
 		Alert.alert(
-			`강사 신청을 ${label}할까요?`,
-			`${applicant.name ?? '이름 없음'} · ${applicant.instructor_agency ?? '-'} · ${applicant.instructor_no ?? '-'}`,
+			`${KINDS[applicant.kind]} 요청을 ${label}할까요?`,
+			applicant.kind === 'to_student'
+				? `${applicant.name ?? '이름 없음'} · 연결된 학생 ${applicant.students}명은 선생님이 없는 상태가 돼요.`
+				: `${applicant.name ?? '이름 없음'} · ${applicant.instructor_agency ?? '-'} · ${applicant.instructor_no ?? '-'}`,
 			[
 				{ text: '취소', style: 'cancel' },
 				{
@@ -92,9 +107,9 @@ export default function AdminScreen() {
 				<Text style={styles.backText}>← 뒤로</Text>
 			</Pressable>
 
-			<Text style={styles.title}>강사 승인</Text>
+			<Text style={styles.title}>관리자 승인</Text>
 			<Text style={styles.desc}>
-				승인한 강사만 학생에게 보이고 수업을 관리할 수 있어요.
+				강사 가입과 역할 변경을 승인해요. 승인한 강사만 학생에게 보여요.
 			</Text>
 
 			{loadError ? (
@@ -108,28 +123,37 @@ export default function AdminScreen() {
 					</Pressable>
 				</View>
 			) : !applicants ? (
-				<ActivityIndicator color="#34B6D8" />
+				<ActivityIndicator color={P.teal} />
 			) : (
 				<>
 					<WebPushCard />
 
 					{applicants.length === 0 ? (
 						<View style={styles.card}>
-							<Text style={styles.info}>승인을 기다리는 강사가 없어요.</Text>
+							<Text style={styles.info}>승인을 기다리는 요청이 없어요.</Text>
 						</View>
 					) : null}
 
 					{applicants.map((applicant) => (
 						<View key={applicant.id} style={styles.card}>
+							<Text style={styles.kind}>{KINDS[applicant.kind]}</Text>
 							<Text style={styles.name}>
-								🧑‍🏫 {applicant.name ?? '이름 없음'}
+								{applicant.name ?? '이름 없음'}
 							</Text>
-							<Text style={styles.info}>
-								협회 {applicant.instructor_agency ?? '-'}
-							</Text>
-							<Text style={styles.info}>
-								강사번호 {applicant.instructor_no ?? '-'}
-							</Text>
+							{applicant.kind === 'to_student' ? (
+								<Text style={styles.info}>
+									연결된 학생 {applicant.students}명
+								</Text>
+							) : (
+								<>
+									<Text style={styles.info}>
+										협회 {applicant.instructor_agency ?? '-'}
+									</Text>
+									<Text style={styles.info}>
+										강사번호 {applicant.instructor_no ?? '-'}
+									</Text>
+								</>
+							)}
 							{applicant.email ? (
 								<Text style={styles.info}>📧 {applicant.email}</Text>
 							) : null}
@@ -166,7 +190,7 @@ export default function AdminScreen() {
 const styles = StyleSheet.create({
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 	},
 	content: {
 		padding: 24,
@@ -177,41 +201,57 @@ const styles = StyleSheet.create({
 		backgroundColor: '#FFFFFF',
 		paddingHorizontal: 14,
 		paddingVertical: 9,
-		borderRadius: 14,
+		borderRadius: 12,
 		marginBottom: 18,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	backText: {
-		color: '#31515C',
-		fontWeight: '800',
+		color: P.ink,
+		fontWeight: '600',
 	},
 	title: {
 		fontSize: 30,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 	},
 	desc: {
 		marginTop: 8,
 		marginBottom: 24,
 		fontSize: 15,
 		lineHeight: 22,
-		color: '#5C7C89',
+		color: P.muted,
 	},
 	card: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 18,
 		marginBottom: 12,
+		borderWidth: 1,
+		borderColor: P.line,
+	},
+	kind: {
+		alignSelf: 'flex-start',
+		paddingHorizontal: 10,
+		paddingVertical: 5,
+		marginBottom: 10,
+		borderRadius: 999,
+		overflow: 'hidden',
+		backgroundColor: P.tint,
+		fontSize: 12,
+		fontWeight: '600',
+		color: P.teal,
 	},
 	name: {
 		fontSize: 19,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 10,
 	},
 	info: {
 		fontSize: 14,
-		color: '#526F7A',
-		fontWeight: '700',
+		color: P.muted,
+		fontWeight: '500',
 		marginBottom: 5,
 	},
 	row: {
@@ -223,8 +263,8 @@ const styles = StyleSheet.create({
 		flexBasis: 0,
 		minHeight: 46,
 		marginTop: 12,
-		borderRadius: 14,
-		backgroundColor: '#34B6D8',
+		borderRadius: 12,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
@@ -233,10 +273,10 @@ const styles = StyleSheet.create({
 	},
 	approveText: {
 		color: '#FFFFFF',
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	rejectText: {
 		color: '#D94343',
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 });

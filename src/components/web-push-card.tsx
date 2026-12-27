@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { getMe, messageOf } from '@/lib/api';
 import {
@@ -97,21 +98,23 @@ export function WebPushCard({ ask = false }: { ask?: boolean }) {
 const styles = StyleSheet.create({
 	card: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 18,
 		marginBottom: 12,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	title: {
 		fontSize: 16,
-		fontWeight: '800',
-		color: '#31515C',
+		fontWeight: '600',
+		color: P.ink,
 	},
 	text: {
 		marginTop: 6,
 		fontSize: 14,
 		lineHeight: 21,
-		fontWeight: '600',
-		color: '#5F7F8C',
+		fontWeight: '400',
+		color: P.muted,
 	},
 	buttons: {
 		flexDirection: 'row',
@@ -121,20 +124,20 @@ const styles = StyleSheet.create({
 	button: {
 		flex: 1,
 		height: 44,
-		borderRadius: 14,
-		backgroundColor: '#00A8E8',
+		borderRadius: 12,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	quiet: {
-		backgroundColor: '#EEF5F8',
+		backgroundColor: P.tint,
 	},
 	buttonText: {
 		color: '#FFFFFF',
 		fontSize: 14,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	quietText: {
-		color: '#31515C',
+		color: P.ink,
 	},
 });

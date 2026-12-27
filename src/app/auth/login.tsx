@@ -1,3 +1,5 @@
+import { OceanShell } from "@/components/ocean";
+import { P } from "@/constants/palette";
 import { Alert } from "@/lib/alert";
 import { KakaoButton } from "@/components/kakao-button";
 import { useProviders } from "@/hooks/use-providers";
@@ -16,7 +18,6 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -84,22 +85,12 @@ export default function LoginScreen() {
   };
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text style={styles.emoji}>{validRole === "teacher" ? "🧑‍🏫" : "🤿"}</Text>
-
-      <Text style={styles.title}>로그인</Text>
-
-      <Text style={styles.subtitle}>
-        {providers?.kakao
+    <OceanShell title="로그인" subtitle={
+        providers?.kakao
           ? "카카오로 간편하게 시작해요"
-          : "이메일 인증을 완료한 뒤 로그인해주세요"}
-      </Text>
-
-      {providers ? null : <ActivityIndicator color="#00A8E8" />}
+          : "이메일 인증을 완료한 뒤 로그인해주세요"
+      }>
+      {providers ? null : <ActivityIndicator color={P.teal} />}
 
       {providers?.kakao ? <KakaoButton role={validRole} /> : null}
 
@@ -117,7 +108,7 @@ export default function LoginScreen() {
           <TextInput
             style={styles.input}
             placeholder="email@example.com"
-            placeholderTextColor="#9AB0BA"
+            placeholderTextColor={P.placeholder}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -130,7 +121,7 @@ export default function LoginScreen() {
           <TextInput
             style={styles.input}
             placeholder="비밀번호 입력"
-            placeholderTextColor="#9AB0BA"
+            placeholderTextColor={P.placeholder}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
@@ -163,66 +154,47 @@ export default function LoginScreen() {
           </Pressable>
         </View>
       ) : null}
-    </ScrollView>
+    </OceanShell>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#EAF8FF",
-  },
-  content: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingVertical: 24,
-    justifyContent: "center",
-  },
-  emoji: {
-    fontSize: 54,
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 36,
-    fontWeight: "900",
-    color: "#073B4C",
-    textAlign: "center",
-  },
   subtitle: {
     marginTop: 8,
     marginBottom: 28,
     fontSize: 15,
-    color: "#4F7180",
+    color: P.muted,
     textAlign: "center",
-    fontWeight: "600",
+    fontWeight: "400",
   },
   formCard: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 32,
+    borderRadius: 20,
     padding: 24,
+    borderWidth: 1,
+    borderColor: P.line,
   },
   label: {
     marginBottom: 8,
     fontSize: 13,
-    color: "#376274",
-    fontWeight: "800",
+    color: P.muted,
+    fontWeight: "600",
   },
   input: {
     height: 54,
-    borderRadius: 18,
-    backgroundColor: "#F3FBFF",
+    borderRadius: 14,
+    backgroundColor: P.mist,
     paddingHorizontal: 16,
     marginBottom: 16,
     fontSize: 15,
-    color: "#12384A",
+    color: P.ink,
     borderWidth: 1,
-    borderColor: "#D7EEF7",
+    borderColor: P.line,
   },
   loginButton: {
     height: 56,
-    borderRadius: 20,
-    backgroundColor: "#00A8E8",
+    borderRadius: 14,
+    backgroundColor: P.teal,
     justifyContent: "center",
     alignItems: "center",
     marginTop: 8,
@@ -233,13 +205,13 @@ const styles = StyleSheet.create({
   loginButtonText: {
     color: "#FFFFFF",
     fontSize: 17,
-    fontWeight: "900",
+    fontWeight: "700",
   },
   switchText: {
     marginTop: 18,
     textAlign: "center",
-    color: "#008AC0",
+    color: P.teal,
     fontSize: 14,
-    fontWeight: "800",
+    fontWeight: "600",
   },
 });

@@ -1,7 +1,8 @@
 import { betterAuth } from "better-auth";
 import { bearer } from "better-auth/plugins";
+import { APP_NAME } from "./brand";
 import type { Env } from "./env";
-import { notifyAdmins } from "./notify";
+import { notifyNewTeacher } from "./notify";
 
 /** 카카오 가입자의 대신 쓰는 이메일 끝부분. 메일이 갈 수 없는 주소다. */
 export const KAKAO_EMAIL = "@users.kakao.invalid";
@@ -40,7 +41,7 @@ function makeAuth(env: Env) {
         )
           .bind(user.id)
           .first<{ name: string | null; agency: string | null }>();
-        if (p) await notifyAdmins(env, p).catch((e) => console.warn("notify failed", e));
+        if (p) await notifyNewTeacher(env, p).catch((e) => console.warn("notify failed", e));
       },
       sendVerificationEmail: async ({ user, url }) => sendVerification(env, user.email, url),
     },
@@ -85,7 +86,7 @@ async function sendVerification(env: Env, to: string, url: string) {
     body: JSON.stringify({
       from: env.EMAIL_FROM,
       to,
-      subject: "DTOD Dive 이메일 인증",
+      subject: `${APP_NAME} 이메일 인증`,
       html: `<p>아래 버튼을 누르면 이메일 인증이 끝나요. 24시간 동안 쓸 수 있어요.</p>
 <p><a href="${url.replace(/&/g, "&amp;")}" style="display:inline-block;padding:12px 20px;background:#00A8E8;color:#fff;border-radius:10px;text-decoration:none">이메일 인증하기</a></p>
 <p style="color:#888;font-size:13px">직접 가입하지 않았다면 이 메일은 무시해도 괜찮아요.</p>`,

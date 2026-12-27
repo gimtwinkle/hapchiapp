@@ -1,12 +1,14 @@
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { InstallCard } from '@/components/install-card';
+import { RoleCard } from '@/components/role-card';
 import { WebPushCard } from '@/components/web-push-card';
 import { goBack } from '@/lib/navigation';
 import { messageOf, signOut } from '@/lib/api';
 import { removePushToken } from '@/lib/pushNotifications';
 import { turnOffWebPush } from '@/lib/webPush';
 import { router } from 'expo-router';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 export default function SettingsPage() {
 	const logout = async () => {
@@ -22,7 +24,9 @@ export default function SettingsPage() {
 		router.replace('/');
 	};
 	return (
-		<View style={styles.container}>
+		<ScrollView
+			style={styles.container}
+			contentContainerStyle={styles.content}>
 			<Pressable style={styles.backButton} onPress={() => goBack('/')}>
 				<Text style={styles.backText}>← 뒤로</Text>
 			</Pressable>
@@ -39,6 +43,8 @@ export default function SettingsPage() {
 				</Pressable>
 			)}
 
+			<RoleCard />
+
 			<Pressable style={styles.menuItem}>
 				<Text style={styles.menuText}>👤 개인정보 수정</Text>
 			</Pressable>
@@ -46,14 +52,16 @@ export default function SettingsPage() {
 			<Pressable style={styles.logoutButton} onPress={logout}>
 				<Text style={styles.logoutText}>로그아웃</Text>
 			</Pressable>
-		</View>
+		</ScrollView>
 	);
 }
 
 const styles = StyleSheet.create({
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
+	},
+	content: {
 		padding: 24,
 		paddingTop: 64,
 	},
@@ -62,40 +70,44 @@ const styles = StyleSheet.create({
 		backgroundColor: '#FFFFFF',
 		paddingHorizontal: 14,
 		paddingVertical: 9,
-		borderRadius: 14,
+		borderRadius: 12,
 		marginBottom: 18,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	backText: {
-		color: '#31515C',
-		fontWeight: '800',
+		color: P.ink,
+		fontWeight: '600',
 	},
 	title: {
 		fontSize: 30,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 24,
 	},
 	menuItem: {
 		backgroundColor: '#fff',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 18,
 		marginBottom: 12,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	menuText: {
 		fontSize: 16,
-		fontWeight: '800',
-		color: '#31515C',
+		fontWeight: '600',
+		color: P.ink,
 	},
 	logoutButton: {
 		marginTop: 20,
 		backgroundColor: '#FFE7E7',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 18,
 		alignItems: 'center',
 	},
 	logoutText: {
 		color: '#D94343',
 		fontSize: 16,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 });

@@ -1,3 +1,5 @@
+import { OceanShell } from '@/components/ocean';
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { useProviders } from '@/hooks/use-providers';
 import { useRoleParam } from '@/hooks/use-role-param';
@@ -9,7 +11,6 @@ import {
 	ActivityIndicator,
 	Image,
 	Pressable,
-	ScrollView,
 	StyleSheet,
 	Text,
 	TextInput,
@@ -123,22 +124,11 @@ export default function SignupScreen() {
 	}
 
 	return (
-		<ScrollView style={styles.container} contentContainerStyle={styles.content}>
-			<View style={styles.bgCircleOne} />
-			<View style={styles.bgCircleTwo} />
-
-			<Text style={styles.emoji}>{isTeacher ? '🧑‍🏫' : '🤿'}</Text>
-
-			<Text style={styles.title}>
-				{isTeacher ? '선생님 회원가입' : '학생 회원가입'}
-			</Text>
-
-			<Text style={styles.subtitle}>
-				{isTeacher
+		<OceanShell title={isTeacher ? '선생님 회원가입' : '학생 회원가입'} subtitle={
+				isTeacher
 					? '강사 인증 정보를 함께 등록해 주세요'
-					: '이메일 인증 후 시작할 수 있어요'}
-			</Text>
-
+					: '이메일 인증 후 시작할 수 있어요'
+			}>
 			<View style={styles.formCard}>
 				<Text style={styles.sectionTitle}>기본 정보</Text>
 
@@ -146,7 +136,7 @@ export default function SignupScreen() {
 				<TextInput
 					style={styles.input}
 					placeholder="이름을 입력해주세요"
-					placeholderTextColor="#9AB0BA"
+					placeholderTextColor={P.placeholder}
 					value={name}
 					onChangeText={setName}
 				/>
@@ -155,7 +145,7 @@ export default function SignupScreen() {
 				<TextInput
 					style={styles.input}
 					placeholder="email@example.com"
-					placeholderTextColor="#9AB0BA"
+					placeholderTextColor={P.placeholder}
 					keyboardType="email-address"
 					autoCapitalize="none"
 					autoCorrect={false}
@@ -167,7 +157,7 @@ export default function SignupScreen() {
 				<TextInput
 					style={styles.input}
 					placeholder="비밀번호 입력"
-					placeholderTextColor="#9AB0BA"
+					placeholderTextColor={P.placeholder}
 					secureTextEntry
 					value={password}
 					onChangeText={setPassword}
@@ -177,7 +167,7 @@ export default function SignupScreen() {
 				<TextInput
 					style={styles.input}
 					placeholder="비밀번호 다시 입력"
-					placeholderTextColor="#9AB0BA"
+					placeholderTextColor={P.placeholder}
 					secureTextEntry
 					value={passwordConfirm}
 					onChangeText={setPasswordConfirm}
@@ -225,7 +215,7 @@ export default function SignupScreen() {
 					<TextInput
 						style={styles.input}
 						placeholder="예: AIDA Instructor No."
-						placeholderTextColor="#9AB0BA"
+						placeholderTextColor={P.placeholder}
 						value={instructorNo}
 						onChangeText={setInstructorNo}
 						autoCapitalize="characters"
@@ -287,112 +277,65 @@ export default function SignupScreen() {
 					<Text style={styles.backText}>역할 다시 선택하기</Text>
 				</Pressable>
 			</View>
-		</ScrollView>
+		</OceanShell>
 	);
 }
 
 const styles = StyleSheet.create({
-	container: {
-		flex: 1,
-		backgroundColor: '#EAF8FF',
-	},
-	content: {
-		paddingHorizontal: 24,
-		paddingTop: 64,
-		paddingBottom: 40,
-		overflow: 'hidden',
-	},
-	bgCircleOne: {
-		position: 'absolute',
-		width: 260,
-		height: 260,
-		borderRadius: 130,
-		backgroundColor: '#B7ECFF',
-		top: -80,
-		right: -80,
-		opacity: 0.9,
-	},
-	bgCircleTwo: {
-		position: 'absolute',
-		width: 220,
-		height: 220,
-		borderRadius: 110,
-		backgroundColor: '#BDEED8',
-		bottom: -70,
-		left: -80,
-		opacity: 0.8,
-	},
-	emoji: {
-		fontSize: 54,
-		textAlign: 'center',
-		marginBottom: 8,
-	},
-	title: {
-		fontSize: 32,
-		fontWeight: '900',
-		color: '#073B4C',
-		textAlign: 'center',
-	},
-	subtitle: {
-		marginTop: 8,
-		marginBottom: 28,
-		fontSize: 15,
-		color: '#4F7180',
-		textAlign: 'center',
-		fontWeight: '600',
-	},
 	formCard: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 32,
+		borderRadius: 20,
 		padding: 24,
 		marginBottom: 16,
-		shadowColor: '#0A3D62',
+		shadowColor: P.ink,
 		shadowOpacity: 0.12,
 		shadowRadius: 24,
 		shadowOffset: { width: 0, height: 12 },
 		elevation: 8,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	sectionTitle: {
 		fontSize: 18,
-		fontWeight: '900',
-		color: '#073B4C',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 18,
 	},
 	label: {
 		marginBottom: 8,
 		fontSize: 13,
-		color: '#376274',
-		fontWeight: '800',
+		color: P.muted,
+		fontWeight: '600',
 	},
 	input: {
 		height: 54,
-		borderRadius: 18,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 14,
+		backgroundColor: P.mist,
 		paddingHorizontal: 16,
 		marginBottom: 16,
 		fontSize: 15,
-		color: '#12384A',
+		color: P.ink,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 	},
 	noticeBox: {
-		backgroundColor: '#F1FBFF',
-		borderRadius: 18,
+		backgroundColor: P.mist,
+		borderRadius: 14,
 		padding: 14,
 		marginBottom: 18,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 	},
 	noticeTitle: {
 		fontSize: 14,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 5,
 	},
 	noticeText: {
 		fontSize: 13,
-		fontWeight: '700',
-		color: '#5C7C89',
+		fontWeight: '500',
+		color: P.muted,
 		lineHeight: 20,
 	},
 	agencyRow: {
@@ -404,29 +347,29 @@ const styles = StyleSheet.create({
 	agencyButton: {
 		paddingHorizontal: 14,
 		paddingVertical: 10,
-		borderRadius: 16,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 12,
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 	},
 	agencyButtonActive: {
-		backgroundColor: '#00A8E8',
-		borderColor: '#00A8E8',
+		backgroundColor: P.teal,
+		borderColor: P.teal,
 	},
 	agencyButtonText: {
-		color: '#008AC0',
+		color: P.teal,
 		fontSize: 14,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	agencyButtonTextActive: {
 		color: '#FFFFFF',
 	},
 	uploadBox: {
 		minHeight: 180,
-		borderRadius: 22,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 20,
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 		borderStyle: 'dashed',
 		overflow: 'hidden',
 		marginBottom: 16,
@@ -444,14 +387,14 @@ const styles = StyleSheet.create({
 	},
 	uploadTitle: {
 		fontSize: 16,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 6,
 	},
 	uploadText: {
 		fontSize: 13,
-		fontWeight: '700',
-		color: '#7A96A3',
+		fontWeight: '500',
+		color: P.muted,
 		textAlign: 'center',
 		lineHeight: 20,
 	},
@@ -462,24 +405,24 @@ const styles = StyleSheet.create({
 	},
 	statusBox: {
 		backgroundColor: '#FFF7D6',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 14,
 	},
 	statusTitle: {
 		fontSize: 14,
-		fontWeight: '900',
+		fontWeight: '700',
 		color: '#8A6A00',
 		marginBottom: 5,
 	},
 	statusText: {
 		fontSize: 13,
-		fontWeight: '800',
+		fontWeight: '600',
 		color: '#8A6A00',
 	},
 	submitButton: {
 		height: 56,
-		borderRadius: 20,
-		backgroundColor: '#00A8E8',
+		borderRadius: 14,
+		backgroundColor: P.teal,
 		justifyContent: 'center',
 		alignItems: 'center',
 	},
@@ -489,20 +432,20 @@ const styles = StyleSheet.create({
 	submitButtonText: {
 		color: '#FFFFFF',
 		fontSize: 17,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	switchText: {
 		marginTop: 18,
 		textAlign: 'center',
-		color: '#008AC0',
+		color: P.teal,
 		fontSize: 14,
-		fontWeight: '800',
+		fontWeight: '600',
 	},
 	backText: {
 		marginTop: 12,
 		textAlign: 'center',
-		color: '#7A96A3',
+		color: P.muted,
 		fontSize: 13,
-		fontWeight: '700',
+		fontWeight: '500',
 	},
 });

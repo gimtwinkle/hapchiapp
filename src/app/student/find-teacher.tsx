@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
 import { api, isSignedOut, messageOf } from '@/lib/api';
@@ -75,7 +76,7 @@ export default function FindTeacherPage() {
 					value={keyword}
 					onChangeText={setKeyword}
 					placeholder="선생님 이름"
-					placeholderTextColor="#aaa"
+					placeholderTextColor={P.placeholder}
 					onSubmitEditing={searchTeachers}
 				/>
 
@@ -112,7 +113,7 @@ export default function FindTeacherPage() {
 const styles = StyleSheet.create({
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 		padding: 24,
 		paddingTop: 64,
 	},
@@ -121,12 +122,14 @@ const styles = StyleSheet.create({
 		backgroundColor: '#FFFFFF',
 		paddingHorizontal: 14,
 		paddingVertical: 9,
-		borderRadius: 14,
+		borderRadius: 12,
 		marginBottom: 18,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	backText: {
-		color: '#31515C',
-		fontWeight: '800',
+		color: P.ink,
+		fontWeight: '600',
 	},
 	emoji: {
 		fontSize: 42,
@@ -135,16 +138,16 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 28,
-		fontWeight: '800',
+		fontWeight: '600',
 		textAlign: 'center',
-		color: '#1F4E5F',
+		color: P.ink,
 	},
 	desc: {
 		marginTop: 8,
 		marginBottom: 24,
 		textAlign: 'center',
 		fontSize: 15,
-		color: '#5C7C89',
+		color: P.muted,
 	},
 	searchBox: {
 		flexDirection: 'row',
@@ -153,24 +156,24 @@ const styles = StyleSheet.create({
 	input: {
 		flex: 1,
 		height: 52,
-		borderRadius: 16,
+		borderRadius: 12,
 		backgroundColor: '#fff',
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 		paddingHorizontal: 16,
 		fontSize: 15,
 	},
 	searchButton: {
 		width: 82,
 		height: 52,
-		borderRadius: 16,
-		backgroundColor: '#34B6D8',
+		borderRadius: 12,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	searchButtonText: {
 		color: '#fff',
-		fontWeight: '800',
+		fontWeight: '600',
 	},
 	list: {
 		paddingTop: 20,
@@ -178,30 +181,30 @@ const styles = StyleSheet.create({
 	},
 	empty: {
 		textAlign: 'center',
-		color: '#7A9AA7',
+		color: P.muted,
 		marginTop: 40,
 	},
 	teacherCard: {
 		backgroundColor: '#fff',
-		borderRadius: 20,
+		borderRadius: 14,
 		padding: 18,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 	},
 	teacherName: {
 		fontSize: 18,
-		fontWeight: '800',
-		color: '#1F4E5F',
+		fontWeight: '600',
+		color: P.ink,
 	},
 	teacherEmail: {
 		marginTop: 4,
 		fontSize: 13,
-		color: '#6B8B97',
+		color: P.muted,
 	},
 	selectText: {
 		marginTop: 12,
 		fontSize: 14,
-		fontWeight: '800',
-		color: '#34B6D8',
+		fontWeight: '600',
+		color: P.teal,
 	},
 });

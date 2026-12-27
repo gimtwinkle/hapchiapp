@@ -7,9 +7,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/o/*"]
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "hapchiapp", "migrations_dir": "migrations", "database_id": "5821ee07-7fa1-47f1-9802-a058a8701a77" }

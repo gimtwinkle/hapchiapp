@@ -1,3 +1,5 @@
+import { OceanShell } from '@/components/ocean';
+import { P } from '@/constants/palette';
 import { AdminCard } from '@/components/admin-card';
 import { WebPushCard } from '@/components/web-push-card';
 import { Alert } from '@/lib/alert';
@@ -7,7 +9,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
 	ActivityIndicator,
 	Pressable,
-	ScrollView,
 	StyleSheet,
 	Text,
 	TextInput,
@@ -76,7 +77,7 @@ export default function PendingScreen() {
 	const becomeStudent = () =>
 		Alert.alert(
 			'학생으로 바꿀까요?',
-			'강사 신청은 취소되고, 다시 강사로 바꿀 수 없어요.',
+			'강사 신청은 취소돼요. 나중에 설정에서 역할 변경을 신청할 수 있어요.',
 			[
 				{ text: '취소', style: 'cancel' },
 				{
@@ -101,7 +102,7 @@ export default function PendingScreen() {
 	if (!me) {
 		return (
 			<View style={styles.center}>
-				<ActivityIndicator color="#00A8E8" />
+				<ActivityIndicator color={P.teal} />
 			</View>
 		);
 	}
@@ -109,20 +110,11 @@ export default function PendingScreen() {
 	const rejected = me.teacher_status === 'rejected';
 
 	return (
-		<ScrollView
-			style={styles.container}
-			contentContainerStyle={styles.content}
-			keyboardShouldPersistTaps="handled">
-			<Text style={styles.emoji}>{rejected ? '📝' : '⏳'}</Text>
-			<Text style={styles.title}>
-				{rejected ? '강사 정보를 확인해 주세요' : '승인을 기다리고 있어요'}
-			</Text>
-			<Text style={styles.desc}>
-				{rejected
+		<OceanShell title={rejected ? '강사 정보를 확인해 주세요' : '승인을 기다리고 있어요'} subtitle={
+				rejected
 					? '이번 신청은 승인되지 않았어요. 정보를 고쳐서 다시 신청할 수 있어요.'
-					: '관리자가 강사 정보를 확인하고 있어요. 승인되면 바로 시작할 수 있어요.'}
-			</Text>
-
+					: '관리자가 강사 정보를 확인하고 있어요. 승인되면 바로 시작할 수 있어요.'
+			}>
 			<AdminCard />
 			<WebPushCard />
 
@@ -172,7 +164,7 @@ export default function PendingScreen() {
 			<Pressable role="button" onPress={() => router.push('/settings')}>
 				<Text style={styles.link}>설정과 로그아웃</Text>
 			</Pressable>
-		</ScrollView>
+		</OceanShell>
 	);
 }
 
@@ -182,71 +174,53 @@ const styles = StyleSheet.create({
 		padding: 24,
 		alignItems: 'center',
 		justifyContent: 'center',
-		backgroundColor: '#EAF8FF',
-	},
-	container: {
-		flex: 1,
-		backgroundColor: '#EAF8FF',
-	},
-	content: {
-		flexGrow: 1,
-		padding: 24,
-		justifyContent: 'center',
-	},
-	emoji: {
-		fontSize: 54,
-		textAlign: 'center',
-		marginBottom: 8,
-	},
-	title: {
-		fontSize: 26,
-		fontWeight: '900',
-		color: '#073B4C',
-		textAlign: 'center',
+		backgroundColor: P.mist,
 	},
 	desc: {
 		marginTop: 8,
 		marginBottom: 24,
 		fontSize: 15,
 		lineHeight: 22,
-		color: '#4F7180',
+		color: P.muted,
 		textAlign: 'center',
-		fontWeight: '600',
+		fontWeight: '400',
 	},
 	card: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 18,
+		borderRadius: 14,
 		padding: 18,
 		marginBottom: 12,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	label: {
 		marginBottom: 8,
 		fontSize: 13,
-		color: '#376274',
-		fontWeight: '800',
+		color: P.muted,
+		fontWeight: '600',
 	},
 	input: {
 		height: 54,
-		borderRadius: 18,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 14,
+		backgroundColor: P.mist,
 		paddingHorizontal: 16,
 		marginBottom: 16,
 		fontSize: 16,
-		color: '#12384A',
+		color: P.ink,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 	},
 	info: {
 		fontSize: 15,
-		color: '#31515C',
-		fontWeight: '700',
+		color: P.ink,
+		fontWeight: '500',
 		marginBottom: 6,
 	},
 	button: {
 		height: 52,
 		marginTop: 8,
-		borderRadius: 18,
-		backgroundColor: '#00A8E8',
+		borderRadius: 14,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
@@ -256,13 +230,13 @@ const styles = StyleSheet.create({
 	buttonText: {
 		color: '#FFFFFF',
 		fontSize: 16,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	link: {
 		marginTop: 16,
 		textAlign: 'center',
-		color: '#5F7F8C',
+		color: P.muted,
 		fontSize: 14,
-		fontWeight: '700',
+		fontWeight: '500',
 	},
 });

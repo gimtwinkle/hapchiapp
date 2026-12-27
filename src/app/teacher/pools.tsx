@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
 import { api, isSignedOut, messageOf } from '@/lib/api';
@@ -272,7 +273,7 @@ export default function TeacherPoolsPage() {
 	if (loading) {
 		return (
 			<View style={styles.center}>
-				<ActivityIndicator size="large" color="#34B6D8" />
+				<ActivityIndicator size="large" color={P.teal} />
 				<Text style={styles.loadingText}>풀장 정보를 불러오는 중...</Text>
 			</View>
 		);
@@ -408,7 +409,7 @@ export default function TeacherPoolsPage() {
 						value={keyword}
 						onChangeText={setKeyword}
 						placeholder="풀장명 또는 지역을 입력해 주세요"
-						placeholderTextColor="#9AB3BC"
+						placeholderTextColor={P.placeholder}
 						style={styles.searchInput}
 						autoCapitalize="none"
 						autoCorrect={false}
@@ -466,13 +467,13 @@ export default function TeacherPoolsPage() {
 const styles = StyleSheet.create({
 	center: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 	},
 	content: {
 		paddingHorizontal: 24,
@@ -481,20 +482,22 @@ const styles = StyleSheet.create({
 	},
 	loadingText: {
 		marginTop: 12,
-		color: '#5C7C89',
-		fontWeight: '700',
+		color: P.muted,
+		fontWeight: '500',
 	},
 	backButton: {
 		alignSelf: 'flex-start',
 		backgroundColor: '#FFFFFF',
 		paddingHorizontal: 14,
 		paddingVertical: 9,
-		borderRadius: 14,
+		borderRadius: 12,
 		marginBottom: 18,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	backText: {
-		color: '#31515C',
-		fontWeight: '800',
+		color: P.ink,
+		fontWeight: '600',
 	},
 	emoji: {
 		fontSize: 50,
@@ -503,70 +506,70 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 30,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		textAlign: 'center',
 	},
 	desc: {
 		marginTop: 8,
 		marginBottom: 20,
 		fontSize: 15,
-		color: '#5C7C89',
+		color: P.muted,
 		textAlign: 'center',
 		lineHeight: 22,
 	},
 	summaryCard: {
-		backgroundColor: '#E8F8FC',
-		borderRadius: 22,
+		backgroundColor: P.tint,
+		borderRadius: 20,
 		padding: 18,
 		marginBottom: 24,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 		flexDirection: 'row',
 		alignItems: 'center',
 		justifyContent: 'space-between',
 	},
 	summaryLabel: {
 		fontSize: 13,
-		fontWeight: '800',
-		color: '#5C7C89',
+		fontWeight: '600',
+		color: P.muted,
 		marginBottom: 6,
 	},
 	summaryText: {
 		fontSize: 16,
-		fontWeight: '800',
-		color: '#31515C',
+		fontWeight: '600',
+		color: P.ink,
 	},
 	summaryNumber: {
 		fontSize: 24,
-		fontWeight: '900',
-		color: '#34B6D8',
+		fontWeight: '700',
+		color: P.teal,
 	},
 	totalPoolText: {
 		fontSize: 13,
-		fontWeight: '800',
-		color: '#6B8B97',
+		fontWeight: '600',
+		color: P.muted,
 	},
 	section: {
 		marginBottom: 28,
 	},
 	sectionTitle: {
 		fontSize: 18,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 12,
 	},
 	selectedCard: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 20,
+		borderRadius: 14,
 		padding: 16,
 		marginBottom: 10,
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	selectedMainCard: {
-		borderColor: '#34B6D8',
-		backgroundColor: '#F8FDFF',
+		borderColor: P.teal,
+		backgroundColor: P.mist,
 	},
 	selectedHeader: {
 		flexDirection: 'row',
@@ -579,18 +582,18 @@ const styles = StyleSheet.create({
 	},
 	poolCard: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 20,
+		borderRadius: 14,
 		padding: 15,
 		marginBottom: 10,
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 		flexDirection: 'row',
 		alignItems: 'center',
 		gap: 12,
 	},
 	poolCardSelected: {
-		borderColor: '#B8E7F3',
-		backgroundColor: '#F8FDFF',
+		borderColor: P.line,
+		backgroundColor: P.mist,
 	},
 	poolInfo: {
 		flex: 1,
@@ -603,18 +606,18 @@ const styles = StyleSheet.create({
 	},
 	poolName: {
 		fontSize: 15,
-		fontWeight: '900',
-		color: '#31515C',
+		fontWeight: '700',
+		color: P.ink,
 		flexShrink: 1,
 	},
 	poolMeta: {
 		marginTop: 5,
 		fontSize: 13,
-		fontWeight: '700',
-		color: '#6B8B97',
+		fontWeight: '500',
+		color: P.muted,
 	},
 	mainBadge: {
-		backgroundColor: '#34B6D8',
+		backgroundColor: P.teal,
 		paddingHorizontal: 8,
 		paddingVertical: 4,
 		borderRadius: 999,
@@ -622,47 +625,47 @@ const styles = StyleSheet.create({
 	mainBadgeText: {
 		color: '#FFFFFF',
 		fontSize: 10,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	registeredBadge: {
-		backgroundColor: '#E8F8FC',
+		backgroundColor: P.tint,
 		paddingHorizontal: 8,
 		paddingVertical: 4,
 		borderRadius: 999,
 	},
 	registeredBadgeText: {
-		color: '#1F8FB0',
+		color: P.teal,
 		fontSize: 10,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	addButton: {
 		minWidth: 62,
 		minHeight: 40,
-		backgroundColor: '#34B6D8',
-		borderRadius: 14,
+		backgroundColor: P.teal,
+		borderRadius: 12,
 		paddingHorizontal: 14,
 		paddingVertical: 10,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	addButtonSelected: {
-		backgroundColor: '#E8F8FC',
+		backgroundColor: P.tint,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 	},
 	addButtonText: {
 		color: '#FFFFFF',
 		fontSize: 13,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	addButtonTextSelected: {
-		color: '#1F8FB0',
+		color: P.teal,
 	},
 	mainButton: {
 		minHeight: 38,
-		backgroundColor: '#F1FBFF',
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 		borderRadius: 12,
 		paddingHorizontal: 13,
 		paddingVertical: 8,
@@ -670,13 +673,13 @@ const styles = StyleSheet.create({
 		justifyContent: 'center',
 	},
 	mainButtonActive: {
-		backgroundColor: '#34B6D8',
-		borderColor: '#34B6D8',
+		backgroundColor: P.teal,
+		borderColor: P.teal,
 	},
 	mainButtonText: {
-		color: '#1F8FB0',
+		color: P.teal,
 		fontSize: 12,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	mainButtonTextActive: {
 		color: '#FFFFFF',
@@ -695,16 +698,16 @@ const styles = StyleSheet.create({
 	deleteButtonText: {
 		color: '#E05252',
 		fontSize: 12,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	buttonDisabled: {
 		opacity: 0.6,
 	},
 	searchInputWrap: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 18,
+		borderRadius: 14,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 		paddingHorizontal: 14,
 		flexDirection: 'row',
 		alignItems: 'center',
@@ -717,53 +720,53 @@ const styles = StyleSheet.create({
 		flex: 1,
 		paddingVertical: 15,
 		fontSize: 15,
-		fontWeight: '700',
-		color: '#31515C',
+		fontWeight: '500',
+		color: P.ink,
 		outlineStyle: 'none',
 	},
 	clearButton: {
 		width: 30,
 		height: 30,
 		borderRadius: 15,
-		backgroundColor: '#EDF8FB',
+		backgroundColor: P.tint,
 		alignItems: 'center',
 		justifyContent: 'center',
 		marginLeft: 8,
 	},
 	clearButtonText: {
 		fontSize: 12,
-		fontWeight: '900',
-		color: '#6B8B97',
+		fontWeight: '700',
+		color: P.muted,
 	},
 	resultCount: {
 		fontSize: 13,
-		fontWeight: '800',
-		color: '#6B8B97',
+		fontWeight: '600',
+		color: P.muted,
 		marginTop: 11,
 		marginBottom: 10,
 	},
 	searchGuide: {
 		fontSize: 13,
-		fontWeight: '700',
-		color: '#82A0AB',
+		fontWeight: '500',
+		color: P.muted,
 		marginTop: 10,
 		marginBottom: 10,
 	},
 	emptySelectedBox: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 20,
+		borderRadius: 14,
 		padding: 24,
 		alignItems: 'center',
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	emptySearchBox: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 20,
+		borderRadius: 14,
 		padding: 24,
 		alignItems: 'center',
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	emptyEmoji: {
 		fontSize: 30,
@@ -771,24 +774,24 @@ const styles = StyleSheet.create({
 	},
 	emptyTitle: {
 		fontSize: 15,
-		fontWeight: '900',
-		color: '#31515C',
+		fontWeight: '700',
+		color: P.ink,
 	},
 	emptyDescription: {
 		marginTop: 6,
 		fontSize: 13,
-		fontWeight: '700',
-		color: '#7B98A2',
+		fontWeight: '500',
+		color: P.muted,
 		textAlign: 'center',
 		lineHeight: 19,
 	},
 	searchReadyBox: {
-		backgroundColor: '#F4FCFF',
-		borderRadius: 20,
+		backgroundColor: P.mist,
+		borderRadius: 14,
 		padding: 22,
 		alignItems: 'center',
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 	},
 	searchReadyEmoji: {
 		fontSize: 28,
@@ -796,8 +799,8 @@ const styles = StyleSheet.create({
 	},
 	searchReadyText: {
 		fontSize: 13,
-		fontWeight: '800',
-		color: '#6B8B97',
+		fontWeight: '600',
+		color: P.muted,
 		textAlign: 'center',
 	},
 });

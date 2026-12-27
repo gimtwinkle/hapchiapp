@@ -1,3 +1,5 @@
+import { OceanShell } from '@/components/ocean';
+import { P } from '@/constants/palette';
 import { useRoleParam } from '@/hooks/use-role-param';
 import { Alert } from '@/lib/alert';
 import {
@@ -15,7 +17,6 @@ import { useEffect, useState } from 'react';
 import {
 	ActivityIndicator,
 	Pressable,
-	ScrollView,
 	StyleSheet,
 	Text,
 	TextInput,
@@ -97,22 +98,13 @@ export default function WelcomeScreen() {
 	if (!ready) {
 		return (
 			<View style={styles.center}>
-				<ActivityIndicator color="#00A8E8" />
+				<ActivityIndicator color={P.teal} />
 			</View>
 		);
 	}
 
 	return (
-		<ScrollView
-			style={styles.container}
-			contentContainerStyle={styles.content}
-			keyboardShouldPersistTaps="handled">
-			<Text style={styles.emoji}>🌊</Text>
-			<Text style={styles.title}>반가워요!</Text>
-			<Text style={styles.subtitle}>
-				시작하기 전에 알려 주세요. 역할은 나중에 바꿀 수 없어요.
-			</Text>
-
+		<OceanShell title="반가워요!" subtitle="시작하기 전에 알려 주세요. 역할을 나중에 바꾸려면 관리자 승인이 필요해요.">
 			<View style={styles.card}>
 				<Text style={styles.label}>역할</Text>
 				<View style={styles.row}>
@@ -130,7 +122,7 @@ export default function WelcomeScreen() {
 				<TextInput
 					style={styles.input}
 					placeholder="이름을 입력해주세요"
-					placeholderTextColor="#9AB0BA"
+					placeholderTextColor={P.placeholder}
 					maxLength={40}
 					value={name}
 					onChangeText={setName}
@@ -154,7 +146,7 @@ export default function WelcomeScreen() {
 						<TextInput
 							style={styles.input}
 							placeholder="예: AIDA Instructor No."
-							placeholderTextColor="#9AB0BA"
+							placeholderTextColor={P.placeholder}
 							autoCapitalize="characters"
 							maxLength={80}
 							value={instructorNo}
@@ -177,7 +169,7 @@ export default function WelcomeScreen() {
 					<Text style={styles.cancelText}>다른 계정으로 로그인하기</Text>
 				</Pressable>
 			</View>
-		</ScrollView>
+		</OceanShell>
 	);
 }
 
@@ -208,47 +200,20 @@ const styles = StyleSheet.create({
 		flex: 1,
 		alignItems: 'center',
 		justifyContent: 'center',
-		backgroundColor: '#EAF8FF',
-	},
-	container: {
-		flex: 1,
-		backgroundColor: '#EAF8FF',
-	},
-	content: {
-		flexGrow: 1,
-		padding: 24,
-		justifyContent: 'center',
-	},
-	emoji: {
-		fontSize: 54,
-		textAlign: 'center',
-		marginBottom: 8,
-	},
-	title: {
-		fontSize: 32,
-		fontWeight: '900',
-		color: '#073B4C',
-		textAlign: 'center',
-	},
-	subtitle: {
-		marginTop: 8,
-		marginBottom: 28,
-		fontSize: 15,
-		lineHeight: 22,
-		color: '#4F7180',
-		textAlign: 'center',
-		fontWeight: '600',
+		backgroundColor: P.mist,
 	},
 	card: {
 		backgroundColor: '#FFFFFF',
-		borderRadius: 32,
+		borderRadius: 20,
 		padding: 24,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	label: {
 		marginBottom: 8,
 		fontSize: 13,
-		color: '#376274',
-		fontWeight: '800',
+		color: P.muted,
+		fontWeight: '600',
 	},
 	row: {
 		flexDirection: 'row',
@@ -259,39 +224,39 @@ const styles = StyleSheet.create({
 	chip: {
 		paddingHorizontal: 14,
 		paddingVertical: 10,
-		borderRadius: 16,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 12,
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 	},
 	chipSelected: {
-		backgroundColor: '#00A8E8',
-		borderColor: '#00A8E8',
+		backgroundColor: P.teal,
+		borderColor: P.teal,
 	},
 	chipText: {
-		color: '#008AC0',
+		color: P.teal,
 		fontSize: 14,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	chipTextSelected: {
 		color: '#FFFFFF',
 	},
 	input: {
 		height: 54,
-		borderRadius: 18,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 14,
+		backgroundColor: P.mist,
 		paddingHorizontal: 16,
 		marginBottom: 16,
 		fontSize: 15,
-		color: '#12384A',
+		color: P.ink,
 		borderWidth: 1,
-		borderColor: '#D7EEF7',
+		borderColor: P.line,
 	},
 	button: {
 		height: 56,
 		marginTop: 8,
-		borderRadius: 20,
-		backgroundColor: '#00A8E8',
+		borderRadius: 14,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
@@ -301,13 +266,13 @@ const styles = StyleSheet.create({
 	buttonText: {
 		color: '#FFFFFF',
 		fontSize: 17,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	cancelText: {
 		marginTop: 18,
 		textAlign: 'center',
-		color: '#7A96A3',
+		color: P.muted,
 		fontSize: 14,
-		fontWeight: '700',
+		fontWeight: '500',
 	},
 });

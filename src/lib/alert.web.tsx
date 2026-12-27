@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { useSyncExternalStore } from 'react';
 import {
 	Modal,
@@ -108,21 +109,21 @@ const styles = StyleSheet.create({
 		width: '100%',
 		maxWidth: 360,
 		padding: 24,
-		borderRadius: 24,
+		borderRadius: 20,
 		backgroundColor: '#FFFFFF',
 	},
 	title: {
 		fontSize: 18,
-		fontWeight: '900',
-		color: '#073B4C',
+		fontWeight: '700',
+		color: P.ink,
 		textAlign: 'center',
 	},
 	message: {
 		marginTop: 10,
 		fontSize: 15,
 		lineHeight: 22,
-		fontWeight: '600',
-		color: '#4F7180',
+		fontWeight: '400',
+		color: P.muted,
 		textAlign: 'center',
 	},
 	buttons: {
@@ -134,23 +135,23 @@ const styles = StyleSheet.create({
 		flex: 1,
 		minHeight: 48,
 		paddingHorizontal: 12,
-		borderRadius: 16,
+		borderRadius: 12,
 		alignItems: 'center',
 		justifyContent: 'center',
-		backgroundColor: '#00A8E8',
+		backgroundColor: P.teal,
 	},
 	cancel: {
-		backgroundColor: '#EEF5F8',
+		backgroundColor: P.tint,
 	},
 	destructive: {
 		backgroundColor: '#D94343',
 	},
 	buttonText: {
 		fontSize: 15,
-		fontWeight: '900',
+		fontWeight: '700',
 		color: '#FFFFFF',
 	},
 	cancelText: {
-		color: '#31515C',
+		color: P.ink,
 	},
 });

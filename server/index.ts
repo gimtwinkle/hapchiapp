@@ -1,7 +1,8 @@
 import { Hono, type Context } from "hono";
 import { auth, canEmail, KAKAO_EMAIL } from "./auth";
+import { brandOf, brandPage, manifest, readIcon } from "./brand";
 import type { Env } from "./env";
-import { notify, notifyAdmins } from "./notify";
+import { notify, notifyAdmins, notifyNewTeacher } from "./notify";
 import { canPush, fromB64, isPushService } from "./push";
 
 /**
@@ -45,7 +46,7 @@ app.use("/api/*", async (c, next) => {
     if (host !== new URL(c.req.url).host) throw new HttpError(403, "다른 사이트에서 온 요청이에요.");
   }
   await next();
-  c.header("Cache-Control", "no-store");
+  if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
 });
 
 // ---------- 입력 확인 ----------
@@ -183,7 +184,7 @@ const admin = async (c: C, next: () => Promise<void>) => {
 app.post("/api/profile", signedIn, async (c) => {
   const p = newProfile(await body(c));
   const { meta } = await saveProfile(c, c.get("userId"), p);
-  if (meta.changes && p.role === "teacher") c.executionCtx.waitUntil(notifyAdmins(c.env, p));
+  if (meta.changes && p.role === "teacher") c.executionCtx.waitUntil(notifyNewTeacher(c.env, p));
   return c.json({ ok: true });
 });
 
@@ -197,11 +198,11 @@ app.post("/api/teacher-application", signedIn, async (c) => {
     .bind(agency, instructorNo, c.get("userId"))
     .first<{ name: string | null }>();
   if (!p) throw new HttpError(409, "다시 신청할 수 있는 상태가 아니에요.");
-  c.executionCtx.waitUntil(notifyAdmins(c.env, { name: p.name, agency }));
+  c.executionCtx.waitUntil(notifyNewTeacher(c.env, { name: p.name, agency }));
   return c.json({ ok: true });
 });
 
-/** 강사로 잘못 가입한 사람이 학생으로 바꾼다. 승인된 뒤에는 바꿀 수 없다. */
+/** 강사로 잘못 가입한 사람이 신청을 취소하고 학생이 된다. 승인된 뒤에는 아래의 역할 변경을 신청한다. */
 app.delete("/api/teacher-application", signedIn, async (c) => {
   const { meta } = await c.env.DB.prepare(
     `update profiles set role = 'student', instructor_agency = null, instructor_no = null, instructor_verification_status = null
@@ -216,29 +217,76 @@ app.delete("/api/teacher-application", signedIn, async (c) => {
 /** 화면에 보여줄 이메일. 카카오 가입자의 대신 쓰는 주소는 숨긴다. */
 const EMAIL = `case when u.email like '%${KAKAO_EMAIL}' then null else u.email end`;
 
+/** 역할 변경을 신청한다. 관리자가 승인할 때까지는 지금 역할 그대로 쓴다. */
+app.post("/api/role-request", signedIn, async (c) => {
+  const b = await body(c);
+  if (b.role !== "teacher" && b.role !== "student") throw new HttpError(400, "역할을 선택해 주세요.");
+  const me = c.get("userId");
+  const db = c.env.DB;
+  let p: { name: string | null } | null;
+  if (b.role === "teacher") {
+    const { agency, instructorNo } = instructor(b);
+    p = await db
+      .prepare(
+        `update profiles set role_request = 'teacher', instructor_agency = ?, instructor_no = ?
+         where id = ? and role = 'student' and role_request is null returning name`,
+      )
+      .bind(agency, instructorNo, me)
+      .first();
+  } else {
+    p = await db
+      .prepare(
+        `update profiles set role_request = 'student'
+         where id = ? and role = 'teacher' and instructor_verification_status = 'approved' and role_request is null returning name`,
+      )
+      .bind(me)
+      .first();
+  }
+  if (!p) throw new HttpError(409, "이미 신청했거나 바꿀 수 없는 상태예요.");
+  const change = b.role === "teacher" ? "학생에서 강사로" : "강사에서 학생으로";
+  c.executionCtx.waitUntil(notifyAdmins(c.env, "역할 변경 요청이 왔어요 🔄", `${p.name ?? "이름 없음"}님이 ${change} 바꾸고 싶어 해요.`));
+  return c.json({ ok: true });
+});
+
+app.delete("/api/role-request", signedIn, async (c) => {
+  await c.env.DB.prepare(
+    `update profiles set role_request = null,
+       instructor_agency = case when role = 'teacher' then instructor_agency end,
+       instructor_no = case when role = 'teacher' then instructor_no end
+     where id = ? and role_request is not null`,
+  )
+    .bind(c.get("userId"))
+    .run();
+  return c.json({ ok: true });
+});
+
 /** 이메일을 인증했거나 카카오로 가입한 사람 */
 const VERIFIED = `(u."emailVerified" = 1 or exists (select 1 from account a where a."userId" = u.id and a."providerId" = 'kakao'))`;
 
 app.get("/api/me", signedIn, async (c) => {
   const me = await c.env.DB.prepare(
     `select p.id, p.role, p.name, p.phone, p.foot_size, p.level, p.memo, ${EMAIL} as email,
-            p.is_admin, p.instructor_agency, p.instructor_no, p.instructor_verification_status as teacher_status
+            p.is_admin, p.role_request, p.instructor_agency, p.instructor_no, p.instructor_verification_status as teacher_status
      from profiles p join "user" u on u.id = p.id where p.id = ?`,
   )
     .bind(c.get("userId"))
     .first();
   if (!me) return c.json({ error: "가입을 아직 마치지 않았어요.", code: "NO_PROFILE" }, 404);
-  return c.json({ ...me, is_admin: !!me.is_admin, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
+  // 학생은 선생님 단체의 이름과 아이콘을 본다. 아직 선생님이 없으면 brand를 보내지 않는다.
+  const from = me.role === "teacher" ? String(me.id) : (await myTeacher(c))?.id;
+  const brand = from ? await brandOf(c.env, "teacher_id", from) : undefined;
+  return c.json({ ...me, brand, is_admin: !!me.is_admin, push_key: canPush(c.env) ? c.env.VAPID_PUBLIC_KEY : null });
 });
 
 // ---------- 학생 ----------
 
-/** 가장 최근에 연결된 선생님 */
+/** 가장 최근에 연결된 선생님. 학생으로 바꾼 사람은 빠진다. */
 const myTeacher = (c: C) =>
   c.env.DB.prepare(
     `select t.teacher_id as id, p.name, p.phone, ${EMAIL} as email from teacher_students t
      join profiles p on p.id = t.teacher_id join "user" u on u.id = t.teacher_id
-     where t.student_id = ? order by t.created_at desc limit 1`,
+     where t.student_id = ? and p.role = 'teacher' and p.instructor_verification_status = 'approved'
+     order by t.created_at desc limit 1`,
   )
     .bind(c.get("userId"))
     .first<{ id: string; name: string | null; phone: string | null; email: string | null }>();
@@ -620,35 +668,139 @@ app.post("/api/teacher/pools/:id/main", teacher, async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- 시간표 ----------
+
+/** 오늘부터의 수업. 학생은 자기를 수락한 선생님의 것만 보고, 다른 학생의 이름은 받지 않는다. */
+app.get("/api/timetable", signedIn, async (c) => {
+  const me = c.get("userId");
+  const p = await c.env.DB.prepare("select role, name, instructor_verification_status as status from profiles where id = ?")
+    .bind(me)
+    .first<{ role: Role; name: string | null; status: string | null }>();
+  const own = p?.role === "teacher";
+  if (!p || (own && p.status !== "approved")) throw new HttpError(403, "아직 볼 수 없어요.", "NOT_APPROVED");
+  const of = own ? { id: me, name: p.name } : await myTeacher(c);
+  if (!of) return c.json({ teacher: null, lessons: [] });
+  const { results } = await c.env.DB.prepare(
+    `select l.id, l.lesson_type, l.lesson_date, l.start_time, l.end_time, p.name as pool_name, l.student_id = ?2 as mine,
+       case when ?1 = ?2 or l.student_id = ?2 then s.name end as student_name
+     from lessons l join pools p on p.id = l.pool_id join profiles s on s.id = l.student_id
+     where l.teacher_id = ?1 and l.status = 'scheduled' and l.lesson_date >= ?3
+     order by l.lesson_date, l.start_time is null, l.start_time, l.created_at limit 200`,
+  )
+    .bind(of.id, me, today())
+    .all<{ mine: number }>();
+  return c.json({ teacher: { name: of.name }, lessons: results.map((r) => ({ ...r, mine: !!r.mine })) });
+});
+
+// ---------- 단체 이름과 아이콘 ----------
+
+app.get("/api/teacher/brand", teacher, async (c) => c.json({ brand: await brandOf(c.env, "teacher_id", c.get("userId")) }));
+
+/** icon: 512x512 PNG의 base64. 보내지 않으면 그대로 두고, null이면 기본 아이콘으로 되돌린다. */
+app.put("/api/teacher/brand", teacher, async (c) => {
+  if (Number(c.req.header("Content-Length") ?? 0) > 1_500_000) throw new HttpError(400, "이미지가 너무 커요.");
+  const b = await body(c);
+  const name = required(b, "name", 30).replace(/\s+/g, " ");
+  let icon: Uint8Array | null = null;
+  if (typeof b.icon === "string") {
+    icon = b.icon.length <= 1_400_000 ? readIcon(b.icon) : null;
+    if (!icon) throw new HttpError(400, "아이콘으로 쓸 수 없는 이미지예요.");
+  } else if (b.icon !== undefined && b.icon !== null) throw new HttpError(400, "잘못된 요청이에요.");
+  await c.env.DB.prepare(
+    `insert into brands (teacher_id, code, name, icon, updated_at) values (?1, ?2, ?3, ?4, ?5)
+     on conflict (teacher_id) do update set name = excluded.name, updated_at = excluded.updated_at,
+       icon = case when ?6 then excluded.icon else icon end`,
+  )
+    .bind(c.get("userId"), id().replaceAll("-", "").slice(0, 10), name, icon, now(), b.icon === undefined ? 0 : 1)
+    .run();
+  return c.json({ brand: await brandOf(c.env, "teacher_id", c.get("userId")) });
+});
+
+// 아래는 로그인하지 않아도 볼 수 있다. 설치할 때 브라우저가 직접 가져간다.
+const publicBrand = async (c: C) => {
+  const b = await brandOf(c.env, "code", c.req.param("code") ?? "");
+  if (!b) throw new HttpError(404, "없는 단체 주소예요.");
+  return b;
+};
+app.get("/api/brand/:code", async (c) => c.json(await publicBrand(c)));
+app.get("/api/brand/:code/manifest.json", async (c) =>
+  c.body(JSON.stringify(manifest(await publicBrand(c))), 200, { "Content-Type": "application/manifest+json; charset=utf-8" }),
+);
+app.get("/api/brand/:code/icon.png", async (c) => {
+  const row = await c.env.DB.prepare("select icon from brands where code = ? and icon is not null")
+    .bind(c.req.param("code"))
+    .first<{ icon: number[] }>();
+  if (!row) throw new HttpError(404, "아이콘이 없어요.");
+  return c.body(new Uint8Array(row.icon), 200, {
+    "Content-Type": "image/png",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "public, max-age=31536000, immutable",
+  });
+});
+app.get("/o/:code", (c) => brandPage(c.env, c.req.raw, c.req.param("code")));
+
 // ---------- 관리자 ----------
 
-/** 승인을 기다리는 강사 */
-app.get("/api/admin/teachers", admin, async (c) => {
+/**
+ * 관리자가 승인할 일의 종류와, 아직 기다리는 중인지 확인하는 조건.
+ * 승인하면 role을 바꾸되 수업과 학생 기록은 지우지 않는다. 강사가 아닌 동안에는 다른 조회에서 빠지고, 되돌아오면 다시 보인다.
+ */
+const REVIEWS = {
+  signup: {
+    waiting: "role = 'teacher' and instructor_verification_status = 'pending'",
+    approve: "instructor_verification_status = 'approved', instructor_verified = 1",
+    reject: "instructor_verification_status = 'rejected'",
+  },
+  to_teacher: {
+    waiting: "role = 'student' and role_request = 'teacher'",
+    approve: "role = 'teacher', role_request = null, instructor_verification_status = 'approved', instructor_verified = 1",
+    reject: "role_request = null, instructor_agency = null, instructor_no = null",
+  },
+  to_student: {
+    waiting: "role = 'teacher' and role_request = 'student'",
+    approve:
+      "role = 'student', role_request = null, instructor_verification_status = null, instructor_verified = 0, instructor_agency = null, instructor_no = null",
+    reject: "role_request = null",
+  },
+} as const;
+type Review = keyof typeof REVIEWS;
+
+/** 승인을 기다리는 강사 가입과 역할 변경 */
+app.get("/api/admin/requests", admin, async (c) => {
   const { results } = await c.env.DB.prepare(
-    `select p.id, p.name, ${EMAIL} as email, p.instructor_agency, p.instructor_no, p.created_at
+    `select p.id, p.name, ${EMAIL} as email, p.instructor_agency, p.instructor_no, p.created_at,
+       case when p.role_request = 'teacher' then 'to_teacher' when p.role_request = 'student' then 'to_student' else 'signup' end as kind,
+       (select count(*) from teacher_students t where t.teacher_id = p.id) as students
      from profiles p join "user" u on u.id = p.id
-     where p.role = 'teacher' and p.instructor_verification_status = 'pending' and ${VERIFIED} order by p.created_at`,
+     where ((p.role = 'teacher' and p.instructor_verification_status = 'pending') or p.role_request is not null) and ${VERIFIED}
+     order by p.created_at`,
   ).all();
   return c.json(results);
 });
 
-app.post("/api/admin/teachers/:id", admin, async (c) => {
-  const approve = decision(await body(c));
+app.post("/api/admin/requests/:id", admin, async (c) => {
+  const b = await body(c);
+  const approve = decision(b);
+  const kind = b.kind as Review;
+  if (!Object.hasOwn(REVIEWS, String(kind))) throw new HttpError(400, "잘못된 요청이에요.");
   const to = c.req.param("id")!;
-  const { meta } = await c.env.DB.prepare(
-    `update profiles set instructor_verification_status = ?, instructor_verified = ?
-     where id = ? and role = 'teacher' and instructor_verification_status = 'pending'`,
-  )
-    .bind(approve ? "approved" : "rejected", approve ? 1 : 0, to)
+  const { waiting, ...then } = REVIEWS[kind];
+  const { meta } = await c.env.DB.prepare(`update profiles set ${approve ? then.approve : then.reject} where id = ? and ${waiting}`)
+    .bind(to)
     .run();
   if (!meta.changes) throw new HttpError(404, "이미 처리했거나 없는 요청이에요.");
-  c.executionCtx.waitUntil(
-    notify(c.env, to, {
-      title: approve ? "강사로 승인됐어요 🎉" : "강사 신청을 확인해 주세요",
-      body: approve ? "이제 학생을 받고 수업을 관리할 수 있어요." : "강사 정보를 확인하고 다시 신청해 주세요.",
-      url: approve ? "/teacher" : "/auth/pending",
-    }),
-  );
+  const message = {
+    signup: approve
+      ? { title: "강사로 승인됐어요 🎉", body: "이제 학생을 받고 수업을 관리할 수 있어요.", url: "/teacher" }
+      : { title: "강사 신청을 확인해 주세요", body: "강사 정보를 확인하고 다시 신청해 주세요.", url: "/auth/pending" },
+    to_teacher: approve
+      ? { title: "강사로 바뀌었어요 🎉", body: "이제 학생을 받고 수업을 관리할 수 있어요.", url: "/teacher" }
+      : { title: "역할 변경이 승인되지 않았어요", body: "강사 정보를 확인하고 다시 신청해 주세요.", url: "/settings" },
+    to_student: approve
+      ? { title: "학생으로 바뀌었어요", body: "이제 선생님을 찾아 수업을 요청할 수 있어요.", url: "/student" }
+      : { title: "역할 변경이 승인되지 않았어요", body: "지금처럼 강사로 쓸 수 있어요.", url: "/settings" },
+  }[kind];
+  c.executionCtx.waitUntil(notify(c.env, to, message));
   return c.json({ ok: true });
 });
 

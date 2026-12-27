@@ -1,3 +1,4 @@
+import { P } from '@/constants/palette';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { Alert } from '@/lib/alert';
 import { goBack } from '@/lib/navigation';
@@ -283,7 +284,7 @@ export default function StudentProfilePage() {
 						value={memo}
 						onChangeText={setMemo}
 						placeholder="예: 추위를 많이 타요, 귀압이 어려워요"
-						placeholderTextColor="#aaa"
+						placeholderTextColor={P.placeholder}
 						multiline
 					/>
 				</View>
@@ -326,7 +327,7 @@ function Field({
 				value={value}
 				onChangeText={onChangeText}
 				placeholder={placeholder}
-				placeholderTextColor="#aaa"
+				placeholderTextColor={P.placeholder}
 				keyboardType={keyboardType}
 			/>
 		</View>
@@ -345,7 +346,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
 	container: {
 		flex: 1,
-		backgroundColor: '#EAF9FF',
+		backgroundColor: P.mist,
 	},
 	content: {
 		padding: 24,
@@ -359,29 +360,31 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 28,
-		fontWeight: '800',
+		fontWeight: '600',
 		textAlign: 'center',
-		color: '#1F4E5F',
+		color: P.ink,
 	},
 	desc: {
 		fontSize: 15,
 		textAlign: 'center',
-		color: '#5C7C89',
+		color: P.muted,
 		marginTop: 8,
 		marginBottom: 24,
 		lineHeight: 22,
 	},
 	card: {
 		backgroundColor: '#fff',
-		borderRadius: 24,
+		borderRadius: 20,
 		padding: 20,
 		gap: 14,
 		marginBottom: 16,
+		borderWidth: 1,
+		borderColor: P.line,
 	},
 	sectionTitle: {
 		fontSize: 17,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 4,
 	},
 	field: {
@@ -389,27 +392,27 @@ const styles = StyleSheet.create({
 	},
 	label: {
 		fontSize: 14,
-		fontWeight: '700',
-		color: '#31515C',
+		fontWeight: '500',
+		color: P.ink,
 	},
 	input: {
 		height: 50,
-		borderRadius: 16,
-		backgroundColor: '#F5FCFF',
+		borderRadius: 12,
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 		paddingHorizontal: 16,
 		fontSize: 15,
-		color: '#173B46',
+		color: P.ink,
 	},
 	disabledInput: {
-		backgroundColor: '#EEF6F8',
-		color: '#7A8E98',
+		backgroundColor: P.tint,
+		color: P.muted,
 	},
 	helper: {
 		marginTop: 2,
 		fontSize: 12,
-		color: '#7A8E98',
+		color: P.muted,
 	},
 	courseList: {
 		flexDirection: 'row',
@@ -419,40 +422,40 @@ const styles = StyleSheet.create({
 	courseButton: {
 		paddingVertical: 10,
 		paddingHorizontal: 14,
-		borderRadius: 16,
-		backgroundColor: '#F1FBFF',
+		borderRadius: 12,
+		backgroundColor: P.mist,
 		borderWidth: 1,
-		borderColor: '#CDEFF8',
+		borderColor: P.line,
 	},
 	courseButtonActive: {
-		backgroundColor: '#34B6D8',
-		borderColor: '#34B6D8',
+		backgroundColor: P.teal,
+		borderColor: P.teal,
 	},
 	courseButtonText: {
-		color: '#1F8FB0',
+		color: P.teal,
 		fontSize: 14,
-		fontWeight: '900',
+		fontWeight: '700',
 	},
 	courseButtonTextActive: {
 		color: '#FFFFFF',
 	},
 	courseInfoBox: {
-		backgroundColor: '#F8FDFF',
-		borderRadius: 18,
+		backgroundColor: P.mist,
+		borderRadius: 14,
 		borderWidth: 1,
-		borderColor: '#D8F1F8',
+		borderColor: P.line,
 		padding: 14,
 	},
 	courseInfoTitle: {
 		fontSize: 16,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 10,
 	},
 	courseSection: {
 		fontSize: 15,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 10,
 	},
 	courseRow: {
@@ -461,36 +464,36 @@ const styles = StyleSheet.create({
 		alignItems: 'flex-start',
 		paddingVertical: 7,
 		borderBottomWidth: 1,
-		borderBottomColor: '#EAF6FA',
+		borderBottomColor: P.tint,
 	},
 	courseLabel: {
 		width: 92,
 		fontSize: 14,
-		fontWeight: '700',
-		color: '#4D6873',
+		fontWeight: '500',
+		color: P.muted,
 	},
 	courseValue: {
 		flex: 1,
 		fontSize: 14,
-		fontWeight: '800',
-		color: '#173B46',
+		fontWeight: '600',
+		color: P.ink,
 		lineHeight: 20,
 	},
 	prerequisiteBox: {
 		marginTop: 14,
 		padding: 12,
-		borderRadius: 14,
-		backgroundColor: '#F3FBFF',
+		borderRadius: 12,
+		backgroundColor: P.mist,
 	},
 	prerequisiteTitle: {
 		fontSize: 14,
-		fontWeight: '900',
-		color: '#1F4E5F',
+		fontWeight: '700',
+		color: P.ink,
 		marginBottom: 4,
 	},
 	prerequisiteText: {
 		fontSize: 13,
-		color: '#526F7A',
+		color: P.muted,
 		lineHeight: 20,
 	},
 	textarea: {
@@ -501,8 +504,8 @@ const styles = StyleSheet.create({
 	button: {
 		marginTop: 8,
 		height: 56,
-		borderRadius: 18,
-		backgroundColor: '#34B6D8',
+		borderRadius: 14,
+		backgroundColor: P.teal,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
@@ -512,15 +515,15 @@ const styles = StyleSheet.create({
 	buttonText: {
 		color: '#fff',
 		fontSize: 17,
-		fontWeight: '800',
+		fontWeight: '600',
 	},
 	subButton: {
 		marginTop: 14,
 		alignItems: 'center',
 	},
 	subButtonText: {
-		color: '#5C7C89',
+		color: P.muted,
 		fontSize: 14,
-		fontWeight: '600',
+		fontWeight: '400',
 	},
 });

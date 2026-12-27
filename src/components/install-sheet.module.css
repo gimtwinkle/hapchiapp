@@ -1,0 +1,302 @@
+/* 앱 설치 안내 (draw-calendar에서 가져옴). 색은 src/constants/palette.ts와 같다. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(4, 28, 42, 0.5);
+  color: #072E42;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: #FFFFFF;
+  outline: none;
+}
+
+.done {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 50px;
+  border: 0;
+  border-radius: 14px;
+  background: #087E82;
+  color: #FFFFFF;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+@media (min-width: 700px) {
+  .backdrop:not(.bottomLeft):not(.bottom):not(.topLeft):not(.topRight) {
+    align-items: center;
+  }
+
+  .backdrop:not(.bottomLeft):not(.bottom):not(.topLeft):not(.topRight) .sheet {
+    border-radius: 20px;
+  }
+}
+
+.intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.intro img {
+  flex: none;
+  border-radius: 13px;
+  border: 1px solid #DCE8EB;
+}
+
+.intro strong {
+  font-size: 17px;
+}
+
+.intro p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #557079;
+}
+
+.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.steps li {
+  counter-increment: step;
+  display: flex;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.steps li::before {
+  content: counter(step);
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #E2F3F3;
+  color: #087E82;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  vertical-align: -3px;
+}
+
+.note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #F7FAFB;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.steps small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: #557079;
+}
+
+/* 아이폰과 아이패드: 단계마다 그림 */
+.pictured li {
+  position: relative;
+  align-items: center;
+  gap: 14px;
+}
+
+.pictured li::before {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  background: #087E82;
+  color: #fff;
+}
+
+/* 브라우저의 버튼을 가리키는 화살표. 안내 창은 그 자리를 비켜 준다. */
+.arrow {
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 8px 14px;
+  border-radius: 999px;
+  background: #087E82;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: nudge 0.9s ease-in-out infinite alternate;
+}
+
+.arrow svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 뒤로 버튼 옆, 주소의 왼쪽 끝 위 */
+.bottomLeft .arrow {
+  left: 58px;
+  bottom: 14px;
+  flex-direction: row-reverse;
+  padding: 8px 14px 8px 12px;
+}
+
+.bottom .arrow {
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+}
+
+.topRight .arrow {
+  right: 16px;
+  top: calc(12px + env(safe-area-inset-top));
+}
+
+.topLeft .arrow {
+  left: 12px;
+  top: calc(12px + env(safe-area-inset-top));
+  flex-direction: row-reverse;
+  padding: 8px 14px 8px 12px;
+}
+
+.topLeft .arrow svg,
+.topRight .arrow svg {
+  rotate: 180deg;
+}
+
+.bottomLeft .sheet,
+.bottom .sheet {
+  margin: 0 8px 68px;
+  max-height: calc(100dvh - 84px);
+  padding-bottom: 14px;
+  border-radius: 20px;
+}
+
+.topLeft .sheet,
+.topRight .sheet {
+  max-height: calc(100dvh - 72px);
+}
+
+@keyframes nudge {
+  to {
+    transform: translateY(7px);
+  }
+}
+
+.topLeft .arrow,
+.topRight .arrow {
+  animation-name: nudgeUp;
+}
+
+@keyframes nudgeUp {
+  to {
+    transform: translateY(-7px);
+  }
+}
+
+/* 폰을 눕히면 브라우저의 버튼이 다른 곳에 있다 */
+@media (orientation: landscape) and (max-height: 480px) {
+  .arrow {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow {
+    animation: none;
+  }
+}
+.shot {
+  flex: none;
+  width: 120px;
+  height: 72px;
+  border-radius: 12px;
+  border: 1px solid #C9D9DD;
+  background: #F7FAFB;
+}
+
+.bar {
+  fill: #FFFFFF;
+  stroke: #C9D9DD;
+}
+
+.field {
+  fill: #DCE8EB;
+}
+
+.line {
+  fill: none;
+  stroke: #C9D9DD;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.mark {
+  fill: none;
+  stroke: #557079;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hit {
+  fill: #E2F3F3;
+  stroke: #087E82;
+  stroke-width: 1.6;
+}
+
+.hitLine {
+  fill: none;
+  stroke: #087E82;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.text,
+.hitText {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #072E42;
+}
+
+.hitText {
+  fill: #087E82;
+}
+
+.on {
+  fill: #34c759;
+}

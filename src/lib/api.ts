@@ -1,3 +1,4 @@
+import { setBrand, type Brand } from '@/lib/brand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
@@ -9,7 +10,8 @@ import { Platform } from 'react-native';
 const WEB = Platform.OS === 'web';
 const TOKEN = 'hapchiapp:token';
 
-function base(): string {
+/** 서버 주소. 웹은 같은 주소라 비어 있다. */
+export function API_ROOT(): string {
 	if (WEB) return '';
 
 	const url = process.env.EXPO_PUBLIC_API_URL;
@@ -57,7 +59,7 @@ export async function api<T = { ok: true }>(
 		if (token) headers.Authorization = `Bearer ${token}`;
 	}
 
-	const url = `${base()}/api${path}`;
+	const url = `${API_ROOT()}/api${path}`;
 	let res: Response;
 
 	try {
@@ -102,10 +104,14 @@ export type Me = {
 	push_key: string | null;
 	/** 강사 가입을 승인하는 사람 */
 	is_admin: boolean;
+	/** 관리자의 승인을 기다리는 역할 변경 */
+	role_request: Role | null;
 	/** 학생이면 null */
 	teacher_status: 'pending' | 'approved' | 'rejected' | null;
 	instructor_agency: string | null;
 	instructor_no: string | null;
+	/** 내(학생이면 선생님의) 단체. null: 정하지 않음, 없음: 아직 선생님이 없는 학생 */
+	brand?: Brand | null;
 };
 
 /** 로그인한 사람의 첫 화면. 승인 전의 강사는 기다리는 화면으로 간다. */
@@ -116,7 +122,13 @@ export const homeOf = (me: Me) =>
 			? '/teacher'
 			: '/auth/pending';
 
-export const getMe = () => api<Me>('/me');
+export async function getMe() {
+	const me = await api<Me>('/me');
+
+	// 선생님이 아직 없는 학생은 설치할 때 본 단체를 그대로 둔다.
+	if (me.brand !== undefined) setBrand(me.brand);
+	return me;
+}
 
 export async function signIn(email: string, password: string, role: Role) {
 	const { token } = await api<{ token: string }>('/auth/sign-in/email', {

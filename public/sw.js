@@ -9,7 +9,7 @@ self.addEventListener('push', (e) => {
 	} catch {}
 	// 무엇이든 꼭 보여줘야 한다. 아니면 브라우저가 권한을 거둬 간다.
 	e.waitUntil(
-		self.registration.showNotification(m.title || 'DTOD Dive', {
+		self.registration.showNotification(m.title || 'hapch, Im ok!', {
 			body: m.body || '',
 			icon: '/icon-192.png',
 			data: { url: m.url || '/' },
