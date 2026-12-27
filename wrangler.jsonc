@@ -12,8 +12,7 @@
     "run_worker_first": ["/api/*"]
   },
   "d1_databases": [
-    // 첫 배포 때 만들어지고 database_id가 여기에 채워진다.
-    { "binding": "DB", "database_name": "hapchiapp", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "hapchiapp", "migrations_dir": "migrations", "database_id": "5821ee07-7fa1-47f1-9802-a058a8701a77" }
   ],
   "vars": {
     // 로그인할 수 있는 주소. 내 도메인을 연결하면 여기에 추가한다.
