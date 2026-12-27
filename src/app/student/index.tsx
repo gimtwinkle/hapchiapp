@@ -4,6 +4,7 @@ import { registerAndSavePushToken } from "@/lib/pushNotifications";
 import { OceanHeader } from "@/components/ocean";
 import { RoleSwitch } from "@/components/role-switch";
 import { PushPrompt } from "@/components/push-prompt";
+import { PhoneLink } from "@/components/phone-link";
 import { InviteButton } from "@/components/invite-button";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
@@ -246,9 +247,7 @@ export default function StudentHomePage() {
           <Text style={styles.teacherName}>
             {teacher.name ?? "선생님"}
           </Text>
-          <Text style={styles.teacherInfo}>
-            📞 {teacher.phone ?? "-"}
-          </Text>
+          <PhoneLink phone={teacher.phone} name={teacher.name} />
           {teacher.email ? (
             <Text style={styles.teacherInfo}>📧 {teacher.email}</Text>
           ) : null}

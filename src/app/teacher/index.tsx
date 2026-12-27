@@ -1,5 +1,6 @@
 import { AdminCard } from '@/components/admin-card';
 import { PushPrompt } from '@/components/push-prompt';
+import { PhoneLink } from '@/components/phone-link';
 import { InviteButton } from '@/components/invite-button';
 import { RoleSwitch } from '@/components/role-switch';
 import { OceanHeader } from '@/components/ocean';
@@ -311,7 +312,7 @@ export default function TeacherHomePage() {
 						<View style={styles.grow}>
 							<Text style={styles.name}>{student.name}</Text>
 							{student.phone ? (
-								<Text style={styles.text}>{student.phone}</Text>
+								<PhoneLink phone={student.phone} name={student.name} />
 							) : null}
 						</View>
 						{student.items.length > 1 ? (

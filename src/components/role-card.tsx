@@ -5,7 +5,7 @@ import { api, getMe, messageOf, type Me } from '@/lib/api';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-/** 설정: 역할 변경을 신청한다. 관리자가 승인하면 바뀐다. */
+/** 개인정보 수정: 역할 변경을 신청한다. 관리자가 승인하면 바뀐다. */
 export function RoleCard() {
 	const [me, setMe] = useState<Me | null>(null);
 	const [writing, setWriting] = useState(false);

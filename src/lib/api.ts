@@ -94,8 +94,10 @@ export type Me = {
 	id: string;
 	role: Role;
 	name: string | null;
-	/** 카카오로 가입한 사람은 null */
+	/** 연락용 이메일. 적지 않았으면 로그인 이메일, 그것도 없으면 null */
 	email: string | null;
+	/** 로그인에 쓰는 이메일. 카카오로 가입한 사람은 null */
+	login_email: string | null;
 	phone: string | null;
 	foot_size: string | null;
 	level: string | null;

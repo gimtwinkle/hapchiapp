@@ -1,7 +1,6 @@
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { InstallCard } from '@/components/install-card';
-import { RoleCard } from '@/components/role-card';
 import { WebPushCard } from '@/components/web-push-card';
 import { goBack } from '@/lib/navigation';
 import { messageOf, signOut } from '@/lib/api';
@@ -43,10 +42,11 @@ export default function SettingsPage() {
 				</Pressable>
 			)}
 
-			<RoleCard />
-
-			<Pressable style={styles.menuItem}>
-				<Text style={styles.menuText}>👤 개인정보 수정</Text>
+			<Pressable
+				role="button"
+				style={styles.menuItem}
+				onPress={() => router.push('/profile')}>
+				<Text style={styles.menuText}>👤 개인정보 수정 · 역할 변경</Text>
 			</Pressable>
 
 			<Pressable style={styles.logoutButton} onPress={logout}>
