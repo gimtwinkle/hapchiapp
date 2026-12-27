@@ -23,21 +23,9 @@ type StudentItem = {
 	memo: string | null;
 };
 
-type StudentRequest = {
-	id: string;
-	name: string | null;
-	phone: string | null;
-	level: string | null;
-	memo: string | null;
-	course_name: string;
-};
-
 export default function TeacherStudentsPage() {
 	const [loading, setLoading] = useState(true);
 	const [students, setStudents] = useState<StudentItem[]>([]);
-
-	const [requests, setRequests] = useState<StudentRequest[]>([]);
-	const [processingId, setProcessingId] = useState<string | null>(null);
 
 	useEffect(() => {
 		loadStudents();
@@ -45,13 +33,7 @@ export default function TeacherStudentsPage() {
 
 	const loadStudents = async () => {
 		try {
-			const data = await api<{
-				students: StudentItem[];
-				requests: StudentRequest[];
-			}>('/teacher/students');
-
-			setStudents(data.students);
-			setRequests(data.requests);
+			setStudents(await api<StudentItem[]>('/teacher/students'));
 		} catch (error) {
 			if (isSignedOut(error)) {
 				router.replace('/auth/login');
@@ -62,45 +44,6 @@ export default function TeacherStudentsPage() {
 		}
 
 		setLoading(false);
-	};
-
-	const answerRequest = async (request: StudentRequest, approve: boolean) => {
-		if (processingId) return;
-
-		setProcessingId(request.id);
-
-		try {
-			await api(`/teacher/student-requests/${request.id}`, {
-				body: { approve },
-			});
-			await loadStudents();
-
-			Alert.alert(
-				approve ? '등록 완료' : '거절 완료',
-				approve
-					? `${request.name ?? '학생'}님이 내 학생이 되었어요. ${request.course_name} 과제도 등록했어요.`
-					: `${request.name ?? '학생'}님의 등록 요청을 거절했어요.`,
-			);
-		} catch (error) {
-			Alert.alert('처리 실패', messageOf(error));
-		} finally {
-			setProcessingId(null);
-		}
-	};
-
-	const confirmReject = (request: StudentRequest) => {
-		Alert.alert(
-			'등록 요청을 거절할까요?',
-			`${request.name ?? '학생'} · ${request.course_name}`,
-			[
-				{ text: '취소', style: 'cancel' },
-				{
-					text: '거절',
-					style: 'destructive',
-					onPress: () => void answerRequest(request, false),
-				},
-			],
-		);
 	};
 
 	if (loading) {
@@ -126,43 +69,6 @@ export default function TeacherStudentsPage() {
 				data={students}
 				keyExtractor={(item) => item.id}
 				contentContainerStyle={styles.list}
-				ListHeaderComponent={
-					<>
-						{requests.map((request) => (
-							<View key={request.id} style={styles.studentCard}>
-								<Text style={styles.studentName}>
-									💌 {request.name ?? '이름 없는 학생'}
-								</Text>
-
-								<Text style={styles.info}>신청 과정 {request.course_name}</Text>
-								<Text style={styles.info}>📞 {request.phone ?? '-'}</Text>
-								<Text style={styles.info}>🤿 레벨 {request.level ?? '-'}</Text>
-
-								{request.memo ? (
-									<Text style={styles.info}>📝 {request.memo}</Text>
-								) : null}
-
-								<View style={styles.actionRow}>
-									<Pressable
-										style={[styles.actionButton, styles.rejectButton]}
-										disabled={processingId !== null}
-										onPress={() => confirmReject(request)}>
-										<Text style={styles.rejectText}>거절</Text>
-									</Pressable>
-
-									<Pressable
-										style={styles.actionButton}
-										disabled={processingId !== null}
-										onPress={() => void answerRequest(request, true)}>
-										<Text style={styles.approveText}>
-											{processingId === request.id ? '처리 중...' : '등록 수락'}
-										</Text>
-									</Pressable>
-								</View>
-							</View>
-						))}
-					</>
-				}
 				ListEmptyComponent={
 					<View style={styles.emptyBox}>
 						<Text style={styles.emptyEmoji}>🌊</Text>
@@ -210,30 +116,6 @@ const styles = StyleSheet.create({
 		backgroundColor: P.mist,
 		padding: 24,
 		paddingTop: 64,
-	},
-	actionRow: {
-		flexDirection: 'row',
-		gap: 8,
-		marginTop: 12,
-	},
-	actionButton: {
-		flex: 1,
-		height: 46,
-		borderRadius: 12,
-		backgroundColor: P.teal,
-		alignItems: 'center',
-		justifyContent: 'center',
-	},
-	rejectButton: {
-		backgroundColor: '#FFE7E7',
-	},
-	approveText: {
-		color: '#FFFFFF',
-		fontWeight: '700',
-	},
-	rejectText: {
-		color: '#D94343',
-		fontWeight: '700',
 	},
 	loadingText: {
 		marginTop: 12,
