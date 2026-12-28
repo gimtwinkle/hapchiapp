@@ -10,12 +10,16 @@ import { RequestRow } from "@/components/request-row";
 import { PhoneLink } from "@/components/phone-link";
 import { CertificateButton } from "@/components/certificate-button";
 import { InviteButton } from "@/components/invite-button";
+import { HomeOrder } from "@/components/home-order";
+import { PromotionRow } from "@/components/promotion-row";
 import { AdminCard } from "@/components/admin-card";
 import { WebPushCard } from "@/components/web-push-card";
 import { api, getMe, isSignedOut, messageOf, type Me } from "@/lib/api";
+import { orderOf, SECTIONS, type Section } from "@/lib/homeOrder";
+import type { Promotion } from "@/lib/promotion";
 import type { RequestRow as Schedule } from "@/lib/request";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -57,6 +61,10 @@ type StudentHome = {
     pay_url: string | null;
   }[];
   tasks: StudentTask[];
+  /** 선생님이 올린 특가 상품과 투어 공지. 지금 보여줄 것만 온다 */
+  promotions: Promotion[];
+  /** 내가 정한 영역 순서. 정하지 않았으면 비어 있다 */
+  order: string[];
 };
 
 export default function StudentHomePage() {
@@ -65,6 +73,8 @@ export default function StudentHomePage() {
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [profile, setProfile] = useState<Me | null>(null);
   const [home, setHome] = useState<StudentHome | null>(null);
+  const [ordering, setOrdering] = useState(false);
+  const [holding, setHolding] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -207,8 +217,202 @@ export default function StudentHomePage() {
     );
   }
 
+  const order = orderOf(home?.order ?? []);
+  const promotions = (kind: "deal" | "tour") => (
+    <PromotionRow
+      title={SECTIONS[kind]}
+      items={home?.promotions.filter((item) => item.kind === kind) ?? []}
+      chatUrl={teacher?.chat_url ?? null}
+    />
+  );
+  /** 학생이 순서를 바꿀 수 있는 영역 */
+  const sections: Record<Section, ReactNode> = {
+    deal: promotions("deal"),
+    tour: promotions("tour"),
+    certificate: <CertificateButton />,
+    teacher: loadError ? null : teacher ? (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>👨‍🏫 내 선생님</Text>
+        <Text style={styles.teacherName}>
+          {teacher.name ?? "선생님"}
+        </Text>
+        <PhoneLink phone={teacher.phone} name={teacher.name} />
+        {teacher.email ? (
+          <Text style={styles.teacherInfo}>📧 {teacher.email}</Text>
+        ) : null}
+        <ChatLink url={teacher.chat_url} />
+
+        <Pressable
+          style={styles.button}
+          onPress={() => router.push("/student/schedule-request")}
+        >
+          <Text style={styles.buttonText}>수업 신청하기</Text>
+        </Pressable>
+
+        <Pressable
+          role="button"
+          style={[styles.button, styles.quietButton]}
+          onPress={() => router.push("/timetable?as=student")}
+        >
+          <Text style={[styles.buttonText, styles.quietText]}>
+            선생님 시간표 보기
+          </Text>
+        </Pressable>
+
+        <Pressable
+          role="button"
+          style={[styles.textButton, styles.changeButton]}
+          onPress={() => router.push("/student/find-teacher?change=1")}
+        >
+          <Text style={styles.changeText}>선생님 변경하기</Text>
+        </Pressable>
+      </View>
+    ) : (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>내 수업 준비</Text>
+        <Text style={styles.cardDesc}>
+          선생님께 등록 요청을 보내고 수업 정보를 관리해요.
+        </Text>
+
+        <Pressable
+          style={styles.button}
+          onPress={() => router.push("/student/find-teacher")}
+        >
+          <Text style={styles.buttonText}>선생님 찾고 등록 요청하기</Text>
+        </Pressable>
+      </View>
+    ),
+    tuition: home?.tuitions.length ? (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>💳 과정 수업료</Text>
+        <Text style={styles.cardDesc}>
+          과정을 처음 등록할 때 한 번만 내요.
+        </Text>
+        {home.tuitions.map((tuition) => (
+          <PayBox
+            key={tuition.id}
+            label={`${tuition.course_name} · ${tuition.teacher_name ?? ""} 선생님`}
+            fee={tuition.fee}
+            payUrl={tuition.pay_url}
+            sent={!!tuition.sent_at}
+            busy={sendingId !== null}
+            onSent={() => void tellTuitionSent(tuition.id)}
+          />
+        ))}
+      </View>
+    ) : null,
+    schedule: home?.schedules.length ? (
+      <View style={styles.card}>
+        <Text style={[styles.cardTitle, styles.listTitle]}>
+          📅 내 일정 신청
+        </Text>
+        {home.schedules.map((schedule) => (
+          <RequestRow key={schedule.id} request={schedule} as="student" />
+        ))}
+      </View>
+    ) : null,
+    task: tasks.length > 0 ? (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>🎯 수행 과제</Text>
+
+        {courseName ? (
+          <Text style={styles.courseName}>{courseName}</Text>
+        ) : null}
+
+        <View style={styles.progressBox}>
+          <View style={styles.progressHeader}>
+            <Text style={styles.progressText}>
+              {completedCount} / {totalCount} 완료
+            </Text>
+            <Text style={styles.progressPercent}>{progressPercent}%</Text>
+          </View>
+
+          <View style={styles.progressTrack}>
+            <View
+              style={[styles.progressFill, { width: `${progressPercent}%` }]}
+            />
+          </View>
+        </View>
+
+        {/* 스크롤을 끈 FlatList는 웹에서 그 위의 터치 스크롤을 막는다. */}
+        {tasks.map((item) => {
+          const isDone = item.status === "done";
+          const isPending = item.status === "pending_approval";
+
+          return (
+            <View key={item.id} style={styles.taskItem}>
+              <Text style={styles.taskCheck}>
+                {isDone ? "✅" : isPending ? "⏳" : "⬜"}
+              </Text>
+
+              <View style={styles.taskContent}>
+                <Text style={styles.taskTitle}>
+                  {item.title}
+                </Text>
+
+                {item.target_value ? (
+                  <Text style={styles.taskMeta}>
+                    기준: {item.target_value}
+                  </Text>
+                ) : null}
+
+                {item.description ? (
+                  <Text style={styles.taskDesc}>
+                    {item.description}
+                  </Text>
+                ) : null}
+
+                {item.status === "todo" ? (
+                  <Pressable
+                    style={[
+                      styles.taskRequestButton,
+                      requestingTaskId === item.id && styles.disabledButton,
+                    ]}
+                    onPress={() => requestTaskApproval(item.id)}
+                    disabled={requestingTaskId === item.id}
+                  >
+                    <Text style={styles.taskRequestText}>
+                      {requestingTaskId === item.id
+                        ? "요청 중..."
+                        : "완료 승인 요청"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {item.status === "pending_approval" ? (
+                  <Text style={styles.pendingTaskText}>
+                    선생님 확인 중이에요
+                  </Text>
+                ) : null}
+
+                {item.status === "done" ? (
+                  <Text style={styles.doneTaskText}>승인 완료</Text>
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    ) : (
+      <View style={styles.emptyTaskCard}>
+        <Text style={styles.emptyEmoji}>🌊</Text>
+        <Text style={styles.emptyTaskTitle}>
+          아직 배정된 수행 과제가 없어요.
+        </Text>
+        <Text style={styles.emptyTaskText}>
+          선생님이 등록 요청을 승인하면 신청 과정에 맞는 과제가 자동으로
+          배정돼요.
+        </Text>
+      </View>
+    ),
+  };
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      scrollEnabled={!holding}
+    >
       <OceanHeader
         title="학생 홈"
         text={
@@ -227,230 +431,79 @@ export default function StudentHomePage() {
         </Pressable>
       </OceanHeader>
 
-      {profile?.is_admin ? <RoleSwitch role="student" /> : null}
       <PushPrompt role="student" onAsked={askProfile} />
-      <CertificateButton />
-      <WebPushCard ask />
-      <AdminCard />
 
-      {loadError ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>정보를 불러오지 못했어요</Text>
-          <Text style={styles.cardDesc}>{loadError}</Text>
-          <Pressable
-            style={styles.button}
-            onPress={() => void loadStudentHome()}
-          >
-            <Text style={styles.buttonText}>다시 불러오기</Text>
-          </Pressable>
-        </View>
-      ) : null}
+      {ordering ? (
+        <HomeOrder
+          order={order}
+          onHold={setHolding}
+          onClose={() => setOrdering(false)}
+          onSaved={(saved) => {
+            setHome((now) => now && { ...now, order: saved });
+            setOrdering(false);
+          }}
+        />
+      ) : (
+        <>
+          {profile?.is_admin ? <RoleSwitch role="student" /> : null}
+          <WebPushCard ask />
+          <AdminCard />
 
-      {pendingRequest ? (
-        <View style={styles.pendingBanner}>
-          <Text style={styles.pendingEmoji}>💌</Text>
-          <View style={styles.pendingContent}>
-            <Text style={styles.pendingTitle}>등록 요청 확인 중</Text>
-            <Text style={styles.pendingText}>
-              {pendingRequest.teacher_name ?? "선생님"} 선생님이 요청을 확인
-              중이에요.
-            </Text>
-            <Text style={styles.pendingSubText}>
-              신청 과정: {pendingRequest.course_name}
-            </Text>
-            {teacher ? (
-              <Text style={styles.pendingSubText}>
-                수락하면 선생님이 바뀌어요. 그때까지는 지금 선생님과 그대로예요.
-              </Text>
-            ) : null}
+          {loadError ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>정보를 불러오지 못했어요</Text>
+              <Text style={styles.cardDesc}>{loadError}</Text>
+              <Pressable
+                style={styles.button}
+                onPress={() => void loadStudentHome()}
+              >
+                <Text style={styles.buttonText}>다시 불러오기</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {pendingRequest ? (
+            <View style={styles.pendingBanner}>
+              <Text style={styles.pendingEmoji}>💌</Text>
+              <View style={styles.pendingContent}>
+                <Text style={styles.pendingTitle}>등록 요청 확인 중</Text>
+                <Text style={styles.pendingText}>
+                  {pendingRequest.teacher_name ?? "선생님"} 선생님이 요청을 확인
+                  중이에요.
+                </Text>
+                <Text style={styles.pendingSubText}>
+                  신청 과정: {pendingRequest.course_name}
+                </Text>
+                {teacher ? (
+                  <Text style={styles.pendingSubText}>
+                    수락하면 선생님이 바뀌어요. 그때까지는 지금 선생님과 그대로예요.
+                  </Text>
+                ) : null}
+                <Pressable
+                  role="button"
+                  style={styles.textButton}
+                  onPress={cancelRequest}
+                >
+                  <Text style={styles.cancelText}>요청 취소</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {home ? (
             <Pressable
               role="button"
-              style={styles.textButton}
-              onPress={cancelRequest}
+              style={styles.orderButton}
+              onPress={() => setOrdering(true)}
             >
-              <Text style={styles.cancelText}>요청 취소</Text>
+              <Text style={styles.orderText}>↕ 순서 바꾸기</Text>
             </Pressable>
-          </View>
-        </View>
-      ) : null}
-
-      {loadError ? null : teacher ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>👨‍🏫 내 선생님</Text>
-          <Text style={styles.teacherName}>
-            {teacher.name ?? "선생님"}
-          </Text>
-          <PhoneLink phone={teacher.phone} name={teacher.name} />
-          {teacher.email ? (
-            <Text style={styles.teacherInfo}>📧 {teacher.email}</Text>
-          ) : null}
-          <ChatLink url={teacher.chat_url} />
-
-          <Pressable
-            style={styles.button}
-            onPress={() => router.push("/student/schedule-request")}
-          >
-            <Text style={styles.buttonText}>수업 신청하기</Text>
-          </Pressable>
-
-          <Pressable
-            role="button"
-            style={[styles.button, styles.quietButton]}
-            onPress={() => router.push("/timetable?as=student")}
-          >
-            <Text style={[styles.buttonText, styles.quietText]}>
-              선생님 시간표 보기
-            </Text>
-          </Pressable>
-
-          <Pressable
-            role="button"
-            style={[styles.textButton, styles.changeButton]}
-            onPress={() => router.push("/student/find-teacher?change=1")}
-          >
-            <Text style={styles.changeText}>선생님 변경하기</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>내 수업 준비</Text>
-          <Text style={styles.cardDesc}>
-            선생님께 등록 요청을 보내고 수업 정보를 관리해요.
-          </Text>
-
-          <Pressable
-            style={styles.button}
-            onPress={() => router.push("/student/find-teacher")}
-          >
-            <Text style={styles.buttonText}>선생님 찾고 등록 요청하기</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {home?.tuitions.length ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>💳 과정 수업료</Text>
-          <Text style={styles.cardDesc}>
-            과정을 처음 등록할 때 한 번만 내요.
-          </Text>
-          {home.tuitions.map((tuition) => (
-            <PayBox
-              key={tuition.id}
-              label={`${tuition.course_name} · ${tuition.teacher_name ?? ""} 선생님`}
-              fee={tuition.fee}
-              payUrl={tuition.pay_url}
-              sent={!!tuition.sent_at}
-              busy={sendingId !== null}
-              onSent={() => void tellTuitionSent(tuition.id)}
-            />
-          ))}
-        </View>
-      ) : null}
-
-      {home?.schedules.length ? (
-        <View style={styles.card}>
-          <Text style={[styles.cardTitle, styles.listTitle]}>
-            📅 내 일정 신청
-          </Text>
-          {home.schedules.map((schedule) => (
-            <RequestRow key={schedule.id} request={schedule} as="student" />
-          ))}
-        </View>
-      ) : null}
-
-      {tasks.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>🎯 수행 과제</Text>
-
-          {courseName ? (
-            <Text style={styles.courseName}>{courseName}</Text>
           ) : null}
 
-          <View style={styles.progressBox}>
-            <View style={styles.progressHeader}>
-              <Text style={styles.progressText}>
-                {completedCount} / {totalCount} 완료
-              </Text>
-              <Text style={styles.progressPercent}>{progressPercent}%</Text>
-            </View>
-
-            <View style={styles.progressTrack}>
-              <View
-                style={[styles.progressFill, { width: `${progressPercent}%` }]}
-              />
-            </View>
-          </View>
-
-          {/* 스크롤을 끈 FlatList는 웹에서 그 위의 터치 스크롤을 막는다. */}
-          {tasks.map((item) => {
-            const isDone = item.status === "done";
-            const isPending = item.status === "pending_approval";
-
-            return (
-              <View key={item.id} style={styles.taskItem}>
-                <Text style={styles.taskCheck}>
-                  {isDone ? "✅" : isPending ? "⏳" : "⬜"}
-                </Text>
-
-                <View style={styles.taskContent}>
-                  <Text style={styles.taskTitle}>
-                    {item.title}
-                  </Text>
-
-                  {item.target_value ? (
-                    <Text style={styles.taskMeta}>
-                      기준: {item.target_value}
-                    </Text>
-                  ) : null}
-
-                  {item.description ? (
-                    <Text style={styles.taskDesc}>
-                      {item.description}
-                    </Text>
-                  ) : null}
-
-                  {item.status === "todo" ? (
-                    <Pressable
-                      style={[
-                        styles.taskRequestButton,
-                        requestingTaskId === item.id && styles.disabledButton,
-                      ]}
-                      onPress={() => requestTaskApproval(item.id)}
-                      disabled={requestingTaskId === item.id}
-                    >
-                      <Text style={styles.taskRequestText}>
-                        {requestingTaskId === item.id
-                          ? "요청 중..."
-                          : "완료 승인 요청"}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-
-                  {item.status === "pending_approval" ? (
-                    <Text style={styles.pendingTaskText}>
-                      선생님 확인 중이에요
-                    </Text>
-                  ) : null}
-
-                  {item.status === "done" ? (
-                    <Text style={styles.doneTaskText}>승인 완료</Text>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })}
-        </View>
-      ) : (
-        <View style={styles.emptyTaskCard}>
-          <Text style={styles.emptyEmoji}>🌊</Text>
-          <Text style={styles.emptyTaskTitle}>
-            아직 배정된 수행 과제가 없어요.
-          </Text>
-          <Text style={styles.emptyTaskText}>
-            선생님이 등록 요청을 승인하면 신청 과정에 맞는 과제가 자동으로
-            배정돼요.
-          </Text>
-        </View>
+          {order.map((name) => (
+            <Fragment key={name}>{sections[name]}</Fragment>
+          ))}
+        </>
       )}
     </ScrollView>
   );
@@ -484,6 +537,17 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingTop: 0,
     paddingBottom: 40,
+  },
+  orderButton: {
+    alignSelf: "flex-end",
+    minHeight: 44,
+    marginTop: -8,
+    justifyContent: "center",
+  },
+  orderText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: P.muted,
   },
   listTitle: {
     marginBottom: 12,
@@ -706,6 +770,7 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   emptyTaskCard: {
+    marginBottom: 16,
     backgroundColor: "#FFFFFF",
     borderRadius: 20,
     padding: 24,
