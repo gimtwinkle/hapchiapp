@@ -92,13 +92,13 @@ app.on(["GET", "POST"], "/api/auth/*", (c) => {
 app.get("/api/providers", (c) => c.json({ email: canEmail(c.env), kakao: !!c.env.KAKAO_CLIENT_ID }));
 
 /** JPEG의 base64를 확인해서 돌려준다. */
-function readPhoto(v: unknown, max: number): Uint8Array {
+function readPhoto(v: unknown, max: number, message = "자격증으로 쓸 수 없는 사진이에요."): Uint8Array {
   let bytes: Uint8Array | null = null;
   try {
     if (typeof v === "string" && v.length <= max) bytes = Uint8Array.from(atob(v), (x) => x.charCodeAt(0));
   } catch {}
   if (!bytes || bytes.length < 100 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
-    throw new HttpError(400, "자격증으로 쓸 수 없는 사진이에요.");
+    throw new HttpError(400, message);
   }
   return bytes;
 }
@@ -509,7 +509,7 @@ const myTeacher = (c: C) =>
 app.get("/api/student/home", student, async (c) => {
   const me = c.get("userId");
   const link = await myTeacher(c);
-  const [request, tasks, schedules, tuitions, links] = await Promise.all([
+  const [request, tasks, schedules, tuitions, links, promotions, mine] = await Promise.all([
     c.env.DB.prepare(
       `select r.id, p.name as teacher_name, k.name as course_name from teacher_requests r
        join profiles p on p.id = r.teacher_id join courses k on k.id = r.course_id
@@ -541,6 +541,15 @@ app.get("/api/student/home", student, async (c) => {
     c.env.DB.prepare("select chat_url from profiles where id = ?")
       .bind(link?.id ?? "")
       .first<{ chat_url: string | null }>(),
+    // 특가는 노출 기간에만, 투어는 여행이 끝날 때까지 보인다. 선생님이 내린 것은 빠진다.
+    c.env.DB.prepare(
+      `select ${PROMOTION} from promotions
+       where teacher_id = ?1 and hidden_at is null and end_date >= ?2 and (kind = 'tour' or start_date <= ?2)
+       order by case kind when 'tour' then start_date else end_date end, created_at limit 100`,
+    )
+      .bind(link?.id ?? "", today())
+      .all(),
+    c.env.DB.prepare("select home_order from profiles where id = ?").bind(me).first<{ home_order: string | null }>(),
   ]);
   return c.json({
     request,
@@ -548,7 +557,19 @@ app.get("/api/student/home", student, async (c) => {
     tasks: tasks.results,
     schedules: schedules.results,
     tuitions: tuitions.results,
+    promotions: promotions.results,
+    order: mine?.home_order?.split(",") ?? [],
   });
+});
+
+/** 학생이 끌어서 정한 홈의 영역 순서. 어떤 영역이 있는지는 화면이 안다(src/lib/homeOrder.ts). */
+app.put("/api/student/home-order", student, async (c) => {
+  const { order } = await body(c);
+  if (!Array.isArray(order) || order.length > 20 || order.some((name) => typeof name !== "string" || !/^[a-z]{1,20}$/.test(name))) {
+    throw new HttpError(400, "잘못된 요청이에요.");
+  }
+  await c.env.DB.prepare("update profiles set home_order = ? where id = ?").bind(order.join(",") || null, c.get("userId")).run();
+  return c.json({ ok: true });
 });
 
 app.get("/api/courses", signedIn, async (c) => {
@@ -1708,6 +1729,94 @@ app.put("/api/teacher/timetable-note", teacher, async (c) => {
   const note = text(await body(c), "note", 1000) || null;
   await c.env.DB.prepare("update profiles set timetable_note = ? where id = ?").bind(note, c.get("userId")).run();
   return c.json({ ok: true });
+});
+
+// ---------- 특가 상품과 투어 공지 ----------
+
+const PROMOTION = "id, kind, title, detail, list_price, price, start_date, end_date, photo_id";
+
+/** title, detail, list_price, price, start_date, end_date 순서로 돌려준다. */
+function promotionOf(b: Body, kind: string) {
+  const title = required(b, "title", 60);
+  const detail = text(b, "detail", 2000) || null;
+  const price = feeOf(b.price);
+  const list = kind === "deal" ? feeOf(b.listPrice) : null;
+  if (!price) throw new HttpError(400, kind === "deal" ? "할인가를 적어 주세요." : "가격을 적어 주세요.");
+  if (kind === "deal" && (!list || list <= price)) throw new HttpError(400, "정가는 할인가보다 커야 해요.");
+  const start = required(b, "startDate", 10);
+  const end = required(b, "endDate", 10);
+  if (!realDate(start) || !realDate(end)) throw new HttpError(400, "날짜를 확인해 주세요.");
+  if (end < start) throw new HttpError(400, "끝나는 날이 시작하는 날보다 빨라요.");
+  return [title, detail, list, price, start, end] as const;
+}
+
+/** 상품이나 투어의 사진(JPEG의 base64). undefined: 그대로 둔다, null: 지운다 */
+function promotionPhoto(c: C, b: Body) {
+  if (b.photo === undefined) return undefined;
+  if (Number(c.req.header("Content-Length") ?? 0) > 1_500_000) throw new HttpError(400, "사진이 너무 커요.");
+  return b.photo === null ? null : readPhoto(b.photo, 1_400_000, "사진으로 쓸 수 없는 이미지예요.");
+}
+
+/** 지난 것과 내린 것도 모두 보낸다. 선생님이 다시 올리거나 지운다. */
+app.get("/api/teacher/promotions", teacher, async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `select ${PROMOTION}, hidden_at is not null as hidden from promotions where teacher_id = ? order by created_at desc limit 200`,
+  )
+    .bind(c.get("userId"))
+    .all<{ hidden: number }>();
+  return c.json({ today: today(), promotions: results.map((r) => ({ ...r, hidden: !!r.hidden })) });
+});
+
+app.post("/api/teacher/promotions", teacher, async (c) => {
+  const b = await body(c);
+  if (b.kind !== "deal" && b.kind !== "tour") throw new HttpError(400, "잘못된 요청이에요.");
+  const photo = promotionPhoto(c, b);
+  await c.env.DB.prepare(
+    `insert into promotions (title, detail, list_price, price, start_date, end_date, kind, photo_id, photo, id, teacher_id)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(...promotionOf(b, b.kind), b.kind, photo ? id() : null, photo ?? null, id(), c.get("userId"))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.put("/api/teacher/promotions/:id", teacher, async (c) => {
+  const b = await body(c);
+  const before = await c.env.DB.prepare("select kind from promotions where id = ? and teacher_id = ?")
+    .bind(c.req.param("id"), c.get("userId"))
+    .first<{ kind: string }>();
+  if (!before) throw new HttpError(404, "이미 지운 글이에요.");
+  const photo = promotionPhoto(c, b);
+  await c.env.DB.prepare(
+    `update promotions set title = ?, detail = ?, list_price = ?, price = ?, start_date = ?, end_date = ?${photo === undefined ? "" : ", photo_id = ?, photo = ?"}
+     where id = ? and teacher_id = ?`,
+  )
+    .bind(...promotionOf(b, before.kind), ...(photo === undefined ? [] : [photo && id(), photo]), c.req.param("id"), c.get("userId"))
+    .run();
+  return c.json({ ok: true });
+});
+
+/** 기간이 남아 있어도 학생 홈에서 내리거나, 다시 올린다. */
+app.put("/api/teacher/promotions/:id/hidden", teacher, async (c) => {
+  const { hidden } = await body(c);
+  if (typeof hidden !== "boolean") throw new HttpError(400, "잘못된 요청이에요.");
+  const { meta } = await c.env.DB.prepare("update promotions set hidden_at = ? where id = ? and teacher_id = ?")
+    .bind(hidden ? now() : null, c.req.param("id"), c.get("userId"))
+    .run();
+  if (!meta.changes) throw new HttpError(404, "이미 지운 글이에요.");
+  return c.json({ ok: true });
+});
+
+app.delete("/api/teacher/promotions/:id", teacher, async (c) => {
+  await c.env.DB.prepare("delete from promotions where id = ? and teacher_id = ?").bind(c.req.param("id"), c.get("userId")).run();
+  return c.json({ ok: true });
+});
+
+/** 상품과 투어 사진은 개인정보가 아니라서, 쿠키를 보내지 않는 앱에서도 보이도록 로그인을 확인하지 않는다. */
+app.get("/api/promotion-photos/:id", async (c) => {
+  const row = await c.env.DB.prepare("select photo from promotions where photo_id = ?").bind(c.req.param("id")).first<{ photo: number[] }>();
+  if (!row) throw new HttpError(404, "없는 사진이에요.");
+  return sendPhoto(c, row.photo, "public, max-age=31536000, immutable");
 });
 
 // ---------- 단체 이름과 아이콘 ----------

@@ -325,6 +325,12 @@ export default function TeacherHomePage() {
 		},
 		{ icon: '🗓️', title: '시간표', text: '수업 달력', href: '/timetable?as=teacher' },
 		{
+			icon: '📣',
+			title: '특가와 투어',
+			text: '학생 홈에 알리기',
+			href: '/teacher/promotions',
+		},
+		{
 			icon: '🏊',
 			title: '활동 풀장',
 			text: `${home.counts.pools}곳`,
