@@ -4,11 +4,12 @@ import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, isSignedOut, messageOf } from '@/lib/api';
 import { goBack } from '@/lib/navigation';
-import { period, type Promotion } from '@/lib/promotion';
+import { period, photoUrl, type Promotion } from '@/lib/promotion';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
 	ActivityIndicator,
+	Image,
 	Pressable,
 	ScrollView,
 	StyleSheet,
@@ -179,6 +180,14 @@ export default function PromotionsScreen() {
 										]}>
 										{status}
 									</Text>
+									{item.photo_id ? (
+										<Image
+											source={{ uri: photoUrl(item.photo_id) }}
+											style={styles.photo}
+											resizeMode="cover"
+											alt=""
+										/>
+									) : null}
 									<Text style={styles.name}>{item.title}</Text>
 									<Text style={styles.date}>
 										{kind === 'deal' ? '노출 기간 ' : ''}
@@ -260,6 +269,13 @@ const styles = StyleSheet.create({
 		color: P.muted,
 	},
 	live: { backgroundColor: P.teal, color: '#FFFFFF' },
+	photo: {
+		width: 88,
+		height: 88,
+		marginBottom: 10,
+		borderRadius: 10,
+		backgroundColor: P.mist,
+	},
 	name: { fontSize: 16, lineHeight: 23, fontWeight: '700', color: P.ink },
 	date: { marginTop: 2, marginBottom: 6, fontSize: 13, color: P.muted },
 	actions: { flexDirection: 'row', gap: 8, marginTop: 12 },

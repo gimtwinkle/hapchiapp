@@ -3,10 +3,19 @@ import { WebDateInput } from '@/components/web-date-input';
 import { P } from '@/constants/palette';
 import { Alert } from '@/lib/alert';
 import { api, messageOf } from '@/lib/api';
-import { discount, type Promotion } from '@/lib/promotion';
+import { pickPhoto } from '@/lib/pickIcon';
+import { discount, photoUrl, type Promotion } from '@/lib/promotion';
 import { won } from '@/lib/request';
 import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+	Image,
+	Platform,
+	Pressable,
+	StyleSheet,
+	Text,
+	TextInput,
+	View,
+} from 'react-native';
 
 /** 이번 주 일요일 */
 function endOfWeek(today: string) {
@@ -40,9 +49,25 @@ export function PromotionForm({
 		item?.end_date ?? (deal ? endOfWeek(today) : ''),
 	);
 	const [detail, setDetail] = useState(item?.detail ?? '');
+	/** 새로 고른 사진(base64). undefined: 그대로, null: 지우기 */
+	const [photo, setPhoto] = useState<string | null>();
 	const [busy, setBusy] = useState(false);
 
 	const percent = discount(listPrice, price);
+
+	const shown =
+		photo === undefined
+			? item?.photo_id && photoUrl(item.photo_id)
+			: photo && `data:image/jpeg;base64,${photo}`;
+
+	const choose = async () => {
+		try {
+			const picked = await pickPhoto(700_000);
+			if (picked) setPhoto(picked);
+		} catch (error) {
+			Alert.alert('사진 확인', messageOf(error));
+		}
+	};
 
 	const save = async () => {
 		const missing = !title.trim()
@@ -69,7 +94,7 @@ export function PromotionForm({
 				item ? `/teacher/promotions/${item.id}` : '/teacher/promotions',
 				{
 					method: item ? 'PUT' : 'POST',
-					body: { kind, title, detail, listPrice, price, startDate: start, endDate: end },
+					body: { kind, title, detail, listPrice, price, startDate: start, endDate: end, photo },
 				},
 			);
 			await onSaved();
@@ -114,6 +139,41 @@ export function PromotionForm({
 					placeholderTextColor={P.placeholder}
 					maxLength={60}
 				/>
+			</Field>
+
+			<Field label={deal ? '상품 사진 (선택)' : '투어 사진 (선택)'}>
+				{shown ? (
+					<Image
+						source={{ uri: shown }}
+						style={styles.photo}
+						resizeMode="contain"
+						alt="고른 사진 미리보기"
+					/>
+				) : null}
+				{Platform.OS === 'web' ? (
+					<View style={styles.photoButtons}>
+						<Pressable
+							role="button"
+							style={styles.photoButton}
+							disabled={busy}
+							onPress={() => void choose()}>
+							<Text style={styles.photoText}>
+								{shown ? '사진 바꾸기' : '📷 사진 고르기'}
+							</Text>
+						</Pressable>
+						{shown ? (
+							<Pressable
+								role="button"
+								style={styles.photoButton}
+								disabled={busy}
+								onPress={() => setPhoto(null)}>
+								<Text style={[styles.photoText, styles.warning]}>사진 지우기</Text>
+							</Pressable>
+						) : null}
+					</View>
+				) : (
+					<Text style={styles.help}>사진은 웹에서 열면 올릴 수 있어요.</Text>
+				)}
 			</Field>
 
 			<View style={styles.row}>
@@ -221,6 +281,23 @@ const styles = StyleSheet.create({
 		fontSize: 16,
 		color: P.ink,
 	},
+	photo: {
+		width: '100%',
+		height: 200,
+		marginBottom: 8,
+		borderRadius: 12,
+		backgroundColor: P.mist,
+	},
+	photoButtons: { flexDirection: 'row', gap: 10 },
+	photoButton: {
+		flex: 1,
+		height: 48,
+		borderRadius: 12,
+		alignItems: 'center',
+		justifyContent: 'center',
+		backgroundColor: P.tint,
+	},
+	photoText: { fontSize: 14, fontWeight: '700', color: P.ink },
 	long: { height: 140, paddingVertical: 12, textAlignVertical: 'top' },
 	percent: { marginTop: 10, fontSize: 15, fontWeight: '700', color: P.teal },
 	warning: { color: '#B42318' },

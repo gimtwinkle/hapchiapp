@@ -1,3 +1,5 @@
+import { API_ROOT } from '@/lib/api';
+
 /** 선생님이 등록해서 학생 홈에 보이는 것 */
 export type Promotion = {
 	id: string;
@@ -13,7 +15,12 @@ export type Promotion = {
 	/** 특가는 노출 기간, 투어는 여행 기간 */
 	start_date: string;
 	end_date: string;
+	/** 상품이나 투어 사진. 없으면 null */
+	photo_id: string | null;
 };
+
+export const photoUrl = (photoId: string) =>
+	`${API_ROOT()}/api/promotion-photos/${photoId}`;
 
 /** 할인율(%). 부풀려 보이지 않도록 소수점은 버린다. */
 export const discount = (list: number | null, price: number | null) =>

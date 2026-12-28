@@ -1,10 +1,11 @@
 import { ChatLink } from '@/components/chat-link';
 import { P } from '@/constants/palette';
 import { dayName } from '@/lib/lesson';
-import { discount, period, type Promotion } from '@/lib/promotion';
+import { discount, period, photoUrl, type Promotion } from '@/lib/promotion';
 import { won } from '@/lib/request';
 import { useState } from 'react';
 import {
+	Image,
 	Modal,
 	Platform,
 	Pressable,
@@ -63,10 +64,18 @@ export function PromotionRow({
 								role="button"
 								style={[styles.card, snapCard, { width: card }]}
 								onPress={() => setOpened(item)}>
+								{item.photo_id ? (
+									<Image
+										source={{ uri: photoUrl(item.photo_id) }}
+										style={[styles.photo, items.length === 1 && styles.widePhoto]}
+										resizeMode="cover"
+										alt=""
+									/>
+								) : null}
 								<Text style={styles.name} numberOfLines={2}>
 									{item.title}
 								</Text>
-								<View>
+								<View style={styles.bottom}>
 									{item.kind === 'tour' ? (
 										<Text style={styles.date}>
 											{period(item.start_date, item.end_date)}
@@ -140,6 +149,14 @@ function Detail({
 				/>
 				<View style={[styles.sheet, { paddingBottom: bottom + 20 }]}>
 					<ScrollView style={styles.sheetScroll}>
+						{item.photo_id ? (
+							<Image
+								source={{ uri: photoUrl(item.photo_id) }}
+								style={styles.sheetPhoto}
+								resizeMode="contain"
+								alt={`${item.title} 사진`}
+							/>
+						) : null}
 						<Text role="heading" style={styles.sheetTitle}>
 							{item.title}
 						</Text>
@@ -175,12 +192,14 @@ const styles = StyleSheet.create({
 	card: {
 		padding: 14,
 		gap: 10,
-		justifyContent: 'space-between',
 		borderRadius: 16,
 		borderWidth: 1,
 		borderColor: P.line,
 		backgroundColor: '#FFFFFF',
 	},
+	photo: { width: '100%', height: 116, borderRadius: 10, backgroundColor: P.mist },
+	widePhoto: { height: 190 },
+	bottom: { marginTop: 'auto' },
 	name: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: P.ink },
 	date: { marginBottom: 4, fontSize: 13, fontWeight: '600', color: P.teal },
 	until: { marginTop: 4, fontSize: 12, color: P.muted },
@@ -208,6 +227,13 @@ const styles = StyleSheet.create({
 		backgroundColor: '#FFFFFF',
 	},
 	sheetScroll: { flexGrow: 0, flexShrink: 1 },
+	sheetPhoto: {
+		width: '100%',
+		height: 260,
+		marginBottom: 16,
+		borderRadius: 14,
+		backgroundColor: P.mist,
+	},
 	sheetTitle: { fontSize: 22, lineHeight: 30, fontWeight: '700', color: P.ink },
 	sheetDate: { marginTop: 6, marginBottom: 12, fontSize: 14, fontWeight: '600', color: P.muted },
 	detail: { marginTop: 16, marginBottom: 8, fontSize: 15, lineHeight: 24, color: P.ink },

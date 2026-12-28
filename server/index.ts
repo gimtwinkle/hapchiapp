@@ -92,13 +92,13 @@ app.on(["GET", "POST"], "/api/auth/*", (c) => {
 app.get("/api/providers", (c) => c.json({ email: canEmail(c.env), kakao: !!c.env.KAKAO_CLIENT_ID }));
 
 /** JPEG의 base64를 확인해서 돌려준다. */
-function readPhoto(v: unknown, max: number): Uint8Array {
+function readPhoto(v: unknown, max: number, message = "자격증으로 쓸 수 없는 사진이에요."): Uint8Array {
   let bytes: Uint8Array | null = null;
   try {
     if (typeof v === "string" && v.length <= max) bytes = Uint8Array.from(atob(v), (x) => x.charCodeAt(0));
   } catch {}
   if (!bytes || bytes.length < 100 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
-    throw new HttpError(400, "자격증으로 쓸 수 없는 사진이에요.");
+    throw new HttpError(400, message);
   }
   return bytes;
 }
@@ -1733,7 +1733,7 @@ app.put("/api/teacher/timetable-note", teacher, async (c) => {
 
 // ---------- 특가 상품과 투어 공지 ----------
 
-const PROMOTION = "id, kind, title, detail, list_price, price, start_date, end_date";
+const PROMOTION = "id, kind, title, detail, list_price, price, start_date, end_date, photo_id";
 
 /** title, detail, list_price, price, start_date, end_date 순서로 돌려준다. */
 function promotionOf(b: Body, kind: string) {
@@ -1750,6 +1750,13 @@ function promotionOf(b: Body, kind: string) {
   return [title, detail, list, price, start, end] as const;
 }
 
+/** 상품이나 투어의 사진(JPEG의 base64). undefined: 그대로 둔다, null: 지운다 */
+function promotionPhoto(c: C, b: Body) {
+  if (b.photo === undefined) return undefined;
+  if (Number(c.req.header("Content-Length") ?? 0) > 1_500_000) throw new HttpError(400, "사진이 너무 커요.");
+  return b.photo === null ? null : readPhoto(b.photo, 1_400_000, "사진으로 쓸 수 없는 이미지예요.");
+}
+
 /** 지난 것과 내린 것도 모두 보낸다. 선생님이 다시 올리거나 지운다. */
 app.get("/api/teacher/promotions", teacher, async (c) => {
   const { results } = await c.env.DB.prepare(
@@ -1763,10 +1770,12 @@ app.get("/api/teacher/promotions", teacher, async (c) => {
 app.post("/api/teacher/promotions", teacher, async (c) => {
   const b = await body(c);
   if (b.kind !== "deal" && b.kind !== "tour") throw new HttpError(400, "잘못된 요청이에요.");
+  const photo = promotionPhoto(c, b);
   await c.env.DB.prepare(
-    `insert into promotions (title, detail, list_price, price, start_date, end_date, kind, id, teacher_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `insert into promotions (title, detail, list_price, price, start_date, end_date, kind, photo_id, photo, id, teacher_id)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(...promotionOf(b, b.kind), b.kind, id(), c.get("userId"))
+    .bind(...promotionOf(b, b.kind), b.kind, photo ? id() : null, photo ?? null, id(), c.get("userId"))
     .run();
   return c.json({ ok: true });
 });
@@ -1777,10 +1786,12 @@ app.put("/api/teacher/promotions/:id", teacher, async (c) => {
     .bind(c.req.param("id"), c.get("userId"))
     .first<{ kind: string }>();
   if (!before) throw new HttpError(404, "이미 지운 글이에요.");
+  const photo = promotionPhoto(c, b);
   await c.env.DB.prepare(
-    "update promotions set title = ?, detail = ?, list_price = ?, price = ?, start_date = ?, end_date = ? where id = ? and teacher_id = ?",
+    `update promotions set title = ?, detail = ?, list_price = ?, price = ?, start_date = ?, end_date = ?${photo === undefined ? "" : ", photo_id = ?, photo = ?"}
+     where id = ? and teacher_id = ?`,
   )
-    .bind(...promotionOf(b, before.kind), c.req.param("id"), c.get("userId"))
+    .bind(...promotionOf(b, before.kind), ...(photo === undefined ? [] : [photo && id(), photo]), c.req.param("id"), c.get("userId"))
     .run();
   return c.json({ ok: true });
 });
@@ -1799,6 +1810,13 @@ app.put("/api/teacher/promotions/:id/hidden", teacher, async (c) => {
 app.delete("/api/teacher/promotions/:id", teacher, async (c) => {
   await c.env.DB.prepare("delete from promotions where id = ? and teacher_id = ?").bind(c.req.param("id"), c.get("userId")).run();
   return c.json({ ok: true });
+});
+
+/** 상품과 투어 사진은 개인정보가 아니라서, 쿠키를 보내지 않는 앱에서도 보이도록 로그인을 확인하지 않는다. */
+app.get("/api/promotion-photos/:id", async (c) => {
+  const row = await c.env.DB.prepare("select photo from promotions where photo_id = ?").bind(c.req.param("id")).first<{ photo: number[] }>();
+  if (!row) throw new HttpError(404, "없는 사진이에요.");
+  return sendPhoto(c, row.photo, "public, max-age=31536000, immutable");
 });
 
 // ---------- 단체 이름과 아이콘 ----------
